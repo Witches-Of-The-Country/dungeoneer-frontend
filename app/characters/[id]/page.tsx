@@ -59,6 +59,8 @@ import { AddXpModal } from "@/components/character-sheet/add-xp-modal";
 import { LevelUpWizardModal } from "@/components/character-sheet/level-up-wizard-modal";
 import { InventoryTab } from "@/components/character-sheet/inventory-tab";
 import { FeatsTab } from "@/components/character-sheet/feats-tab";
+import { SpellsTab } from "@/components/character-sheet/spells-tab";
+import { StatusEffectsBar } from "@/components/character-sheet/status-effects-bar";
 import { ActionsTab } from "@/components/character-sheet/actions-tab";
 import { RestModal } from "@/components/character-sheet/rest-modal";
 
@@ -886,25 +888,20 @@ export default function CharacterSheetPage() {
         </div>
       )}
 
-      {/* PLACEHOLDER TAB: MAGIAS */}
+      {/* TAB: MAGIAS */}
       {activeTab === "Magias" && (
-        <div className="space-y-6">
-          <Card className="bg-slate-900/80 border border-amber-900/40 shadow-xl text-center py-12 px-6">
-            <CardHeader className="items-center space-y-3">
-              <div className="w-14 h-14 rounded-full bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400">
-                <BookOpen className="w-7 h-7" />
-              </div>
-              <span className="px-3 py-1 rounded-full text-xs font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">
-                Em breve
-              </span>
-              <CardTitle className="text-2xl font-serif text-amber-100">
-                Grimório de Magias em Desenvolvimento
-              </CardTitle>
-              <CardDescription className="text-slate-400 max-w-md mx-auto">
-                O módulo completo de preparação e slots de magias será desbloqueado nas próximas atualizações.
-              </CardDescription>
-            </CardHeader>
-          </Card>
+        <div className="space-y-4">
+          <StatusEffectsBar
+            characterId={character.id}
+            ruleset={character.ruleset}
+            activeEffects={(character as unknown as { combatState?: { activeStatusEffects?: [] } }).combatState?.activeStatusEffects ?? []}
+          />
+          <SpellsTab
+            characterId={character.id}
+            ruleset={character.ruleset}
+            spellSlots={(character as unknown as { spellSlots?: [] }).spellSlots ?? []}
+            canAct={(character as unknown as { combatState?: { canAct?: boolean } }).combatState?.canAct ?? true}
+          />
         </div>
       )}
 
