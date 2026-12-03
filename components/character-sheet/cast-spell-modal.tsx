@@ -11,6 +11,7 @@ interface CastSpellModalProps {
   slots: CharacterSpellSlot[];
   canAct: boolean;
   onClose: () => void;
+  onCastSuccess?: (spell: CharacterSpell, castLevel: number) => void;
 }
 
 export function CastSpellModal({
@@ -19,6 +20,7 @@ export function CastSpellModal({
   slots,
   canAct,
   onClose,
+  onCastSuccess,
 }: CastSpellModalProps) {
   const isCantrip = spell.level === 0;
   const hasFreeCast = (spell.freeCastsRemaining ?? 0) > 0;
@@ -56,7 +58,9 @@ export function CastSpellModal({
       isRitual,
       overrideStatusBlock: overrideBlock,
     });
+    const effectiveCastLevel = slotLevel ?? spell.level;
     onClose();
+    onCastSuccess?.(spell, effectiveCastLevel);
   };
 
   return (

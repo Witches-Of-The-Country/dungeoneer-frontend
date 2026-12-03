@@ -894,13 +894,20 @@ export default function CharacterSheetPage() {
           <StatusEffectsBar
             characterId={character.id}
             ruleset={character.ruleset}
-            activeEffects={(character as unknown as { combatState?: { activeStatusEffects?: [] } }).combatState?.activeStatusEffects ?? []}
+            activeEffects={character.combatState?.activeStatusEffects ?? []}
           />
           <SpellsTab
             characterId={character.id}
             ruleset={character.ruleset}
-            spellSlots={(character as unknown as { spellSlots?: [] }).spellSlots ?? []}
-            canAct={(character as unknown as { combatState?: { canAct?: boolean } }).combatState?.canAct ?? true}
+            spellSlots={character.spellSlots ?? []}
+            canAct={character.combatState?.canAct ?? true}
+            classes={character.classes ?? []}
+            characterLevel={character.level}
+            abilityScores={character.abilityScores}
+            proficiencyBonus={character.proficiencyBonus}
+            hitPointsCurrent={character.hitPointsCurrent}
+            hitPointsMax={character.hitPointsMax}
+            hitPointsTemp={character.hitPointsTemp}
           />
         </div>
       )}

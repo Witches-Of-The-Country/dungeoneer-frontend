@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from './client';
 import { translateReferenceName } from '@/lib/srd-translations';
 import { ChargeType, ChargeRecoveryType } from './encyclopedia';
+import type { CharacterSpellSlot, CombatState } from './grimoire';
 
 export type Ruleset = 'SRD_2014' | 'SRD_2024' | 'HOMEBREW';
 export type AbilityScoreMethod = 'STANDARD_ARRAY' | 'POINT_BUY' | 'ROLLED';
@@ -58,12 +59,17 @@ export interface ReferenceBackground {
 
 export interface CharacterClassSummary {
   classProgressionId?: string;
+  archetypeId?: string;
+  subclassId?: string | null;
   className: string;
   subclassName?: string | null;
   classLevel: number;
   hitDie?: string;
   hitDiceSpent?: number;
   availableHitDice?: number;
+  spellcastingType?: string;
+  spellcastingAbility?: string | null;
+  spellPreparationType?: string;
 }
 
 export interface CharacterSummary {
@@ -174,6 +180,7 @@ export interface DamageRollItem {
   diceType?: number;
   diceFormula?: string;
   damageType: string;
+  damageTypeOptions?: string[];
   bonusModifier?: number;
   conditional?: boolean;
   conditionNote?: string | null;
@@ -238,6 +245,8 @@ export interface CharacterResponse {
   actions?: CharacterAction[];
   exhaustion?: number;
   allowAbilityReroll?: boolean;
+  spellSlots?: CharacterSpellSlot[];
+  combatState?: CombatState | null;
   createdAt?: string;
   updatedAt?: string;
 }

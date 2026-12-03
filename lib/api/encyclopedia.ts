@@ -16,6 +16,7 @@ export interface SpellDamageRoll {
   conditionNote?: string | null;
   cantripScaling: boolean;
   upcastDicePerLevel: number;
+  damageTypeOptions?: string[];
 }
 
 export interface SpellHealingRoll {
@@ -24,6 +25,7 @@ export interface SpellHealingRoll {
   flatBonus: number;
   addSpellcastingMod: boolean;
   upcastDicePerLevel: number;
+  upcastFlatPerLevel?: number;
 }
 
 export interface SpellMechanics {

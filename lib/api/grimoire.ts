@@ -1,32 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from './client';
+import type {
+  SpellDamageRoll,
+  SpellHealingRoll,
+  SpellMechanics,
+  SpellStatusEffectSummary,
+} from './encyclopedia';
 
-export interface SpellDamageRoll {
-  diceCount: number;
-  diceType: string;
-  damageType: string;
-  conditional: boolean;
-  conditionNote?: string;
-  cantripScaling: boolean;
-  upcastDicePerLevel: number;
-}
-
-export interface SpellHealingRoll {
-  diceCount: number;
-  diceType: string;
-  flatBonus: number;
-  addSpellcastingMod: boolean;
-  upcastDicePerLevel: number;
-}
-
-export interface SpellMechanics {
-  attackType: 'NONE' | 'MELEE_SPELL' | 'RANGED_SPELL';
-  saveAbility?: string;
-  saveEffect: 'NONE' | 'HALF' | 'NEGATES';
-  damageRolls: SpellDamageRoll[];
-  healingRolls: SpellHealingRoll[];
-  higherLevelsDescription?: string;
-}
+export type { SpellDamageRoll, SpellHealingRoll, SpellMechanics, SpellStatusEffectSummary };
 
 export interface StatusEffect {
   id: string;
@@ -66,6 +47,10 @@ export interface CharacterSpell {
   freeCastsRemaining?: number;
   resetOn?: 'SHORT_REST' | 'LONG_REST';
   notes?: string;
+  ruleset?: string;
+  source?: string;
+  mechanicalProperties?: SpellMechanics;
+  statusEffects?: SpellStatusEffectSummary[];
 }
 
 export interface CharacterSpellSlot {
@@ -147,7 +132,7 @@ export function useAddCharacterSpell(characterId: string) {
       }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['character-spells', characterId] });
-      qc.invalidateQueries({ queryKey: ['character', characterId] });
+      qc.invalidateQueries({ queryKey: ['characters', characterId] });
     },
   });
 }
@@ -162,7 +147,7 @@ export function usePrepareCharacterSpell(characterId: string) {
       }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['character-spells', characterId] });
-      qc.invalidateQueries({ queryKey: ['character', characterId] });
+      qc.invalidateQueries({ queryKey: ['characters', characterId] });
     },
   });
 }
@@ -174,7 +159,7 @@ export function useRemoveCharacterSpell(characterId: string) {
       apiFetch<void>(`/api/characters/${characterId}/spells/${entryId}`, { method: 'DELETE' }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['character-spells', characterId] });
-      qc.invalidateQueries({ queryKey: ['character', characterId] });
+      qc.invalidateQueries({ queryKey: ['characters', characterId] });
     },
   });
 }
@@ -203,7 +188,7 @@ export function useCastCharacterSpell(characterId: string) {
       }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['character-spells', characterId] });
-      qc.invalidateQueries({ queryKey: ['character', characterId] });
+      qc.invalidateQueries({ queryKey: ['characters', characterId] });
     },
   });
 }
@@ -216,13 +201,27 @@ export function useUpdateSpellSlot(characterId: string) {
       spellLevel: number;
       slotsUsed?: number;
       slotsMax?: number;
+      isManualOverride?: boolean;
     }) =>
       apiFetch<CharacterSpellSlot>(`/api/characters/${characterId}/spell-slots`, {
         method: 'PATCH',
         body: JSON.stringify(payload),
       }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['character', characterId] });
+      qc.invalidateQueries({ queryKey: ['characters', characterId] });
+    },
+  });
+}
+
+export function useResetSpellSlots(characterId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      apiFetch<CharacterSpellSlot[]>(`/api/characters/${characterId}/spell-slots/reset`, {
+        method: 'POST',
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['characters', characterId] });
     },
   });
 }
@@ -241,7 +240,7 @@ export function useApplyStatusEffect(characterId: string) {
         body: JSON.stringify(payload),
       }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['character', characterId] });
+      qc.invalidateQueries({ queryKey: ['characters', characterId] });
     },
   });
 }
@@ -252,7 +251,7 @@ export function useRemoveStatusEffect(characterId: string) {
     mutationFn: (entryId: string) =>
       apiFetch<void>(`/api/characters/${characterId}/status-effects/${entryId}`, { method: 'DELETE' }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['character', characterId] });
+      qc.invalidateQueries({ queryKey: ['characters', characterId] });
     },
   });
 }
@@ -263,7 +262,7 @@ export function useTickStatusEffects(characterId: string) {
     mutationFn: () =>
       apiFetch<CombatState>(`/api/characters/${characterId}/status-effects/tick`, { method: 'POST' }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['character', characterId] });
+      qc.invalidateQueries({ queryKey: ['characters', characterId] });
     },
   });
 }
