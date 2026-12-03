@@ -26,14 +26,16 @@ RUN npm run build
 FROM node:20-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV production
+ENV NODE_OPTIONS="--require ./scripts/http-logger.cjs"
 
 # Copia APENAS os arquivos compilados e as dependências necessárias para rodar
 COPY --from=builder /app/public ./public
 COPY --from=builder /app/.next ./.next
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/package.json ./package.json
+COPY --from=builder /app/scripts/http-logger.cjs ./scripts/http-logger.cjs
 
 EXPOSE 3000
 
-# Inicia o servidor do Next.js
-CMD ["npm", "start"]
+# Inicia o servidor do Next.js diretamente com node (PID 1)
+CMD ["node", "node_modules/next/dist/bin/next", "start"]
