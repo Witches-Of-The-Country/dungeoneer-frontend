@@ -124,10 +124,12 @@ describe('Auth Security Unit Tests', () => {
       const { loginUser, getToken, logout } = await import('../lib/api/auth');
       await loginUser('persisted@example.com', 'Password123!');
 
-      // Check localStorage and cookie persistence for edge middleware
+      // Check localStorage and lightweight JS fallback cookie persistence (no oversized user cookies)
       expect(localStorage.getItem('dungeoneer_auth_token')).toBe(validToken);
       expect(localStorage.getItem('dungeoneer_token')).toBe(validToken);
-      expect(document.cookie).toContain('dungeoneer_auth_token=');
+      expect(document.cookie).toContain('dungeoneer_token=');
+      expect(document.cookie).not.toContain('dungeoneer_auth_user=');
+      expect(document.cookie).not.toContain('dungeoneer_user=');
 
       // Test rehydration when memory token is cleared
       const authModule = await import('../lib/api/auth');
@@ -138,6 +140,88 @@ describe('Auth Security Unit Tests', () => {
       expect(localStorage.getItem('dungeoneer_auth_token')).toBeNull();
       expect(localStorage.getItem('dungeoneer_token')).toBeNull();
       expect(getToken()).toBeNull();
+    });
+
+    it('TR-03: clearAuth clears state synchronously and late logout resolution never wipes a newer login session', async () => {
+      const futureExp = Math.floor(Date.now() / 1000) + 3600;
+      const header = btoa(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
+      const payload = btoa(JSON.stringify({ sub: 'user-race', exp: futureExp }));
+      const newToken = `${header}.${payload}.signature`;
+
+      let resolveLogout!: () => void;
+      const pendingLogoutPromise = new Promise<void>((resolve) => {
+        resolveLogout = resolve;
+      });
+
+      vi.spyOn(clientModule, 'apiFetch').mockImplementation(async (endpoint) => {
+        if (endpoint === '/api/auth/logout') {
+          await pendingLogoutPromise;
+          return undefined as any;
+        }
+        if (endpoint === '/api/auth/login') {
+          return {
+            accessToken: newToken,
+            tokenType: 'Bearer',
+            user: { id: 'race-1', email: 'race@example.com', nickname: 'Racer', roles: ['PLAYER'] },
+          } as any;
+        }
+        return {} as any;
+      });
+
+      const { clearAuth, loginUser, getToken } = await import('../lib/api/auth');
+
+      localStorage.setItem('dungeoneer_token', 'old-stale-token');
+      const logoutPromise = clearAuth();
+
+      // Local storage is already cleared synchronously before /api/auth/logout resolves
+      expect(localStorage.getItem('dungeoneer_token')).toBeNull();
+
+      // User immediately logs in before the previous /api/auth/logout HTTP request returns
+      await loginUser('race@example.com', 'Password123!');
+      expect(getToken()).toBe(newToken);
+
+      // Now the slow logout HTTP request completes
+      resolveLogout();
+      await logoutPromise;
+
+      // The newly created session must remain intact
+      expect(getToken()).toBe(newToken);
+      expect(localStorage.getItem('dungeoneer_token')).toBe(newToken);
+    });
+
+    it('TE-03: persistAuthSession with large base64 avatarUrl does not write user JSON cookies', async () => {
+      const futureExp = Math.floor(Date.now() / 1000) + 3600;
+      const header = btoa(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
+      const payload = btoa(JSON.stringify({ sub: 'user-avatar', exp: futureExp }));
+      const validToken = `${header}.${payload}.signature`;
+      const bigAvatar = `data:image/png;base64,${'A'.repeat(10000)}`;
+
+      document.cookie = 'dungeoneer_auth_user=legacy; path=/';
+      document.cookie = 'dungeoneer_user=legacy; path=/';
+
+      vi.spyOn(clientModule, 'apiFetch').mockImplementation(async (endpoint) => {
+        if (endpoint === '/api/auth/login') {
+          return {
+            accessToken: validToken,
+            tokenType: 'Bearer',
+            user: {
+              id: 'avatar-1',
+              email: 'avatar@example.com',
+              nickname: 'AvatarUser',
+              avatarUrl: bigAvatar,
+              roles: ['PLAYER'],
+            },
+          } as any;
+        }
+        return {} as any;
+      });
+
+      const { loginUser, getUser } = await import('../lib/api/auth');
+      await loginUser('avatar@example.com', 'Password123!');
+
+      expect(getUser()?.avatarUrl).toBe(bigAvatar);
+      expect(document.cookie).not.toContain('dungeoneer_auth_user=');
+      expect(document.cookie).not.toContain('dungeoneer_user=');
     });
   });
 });

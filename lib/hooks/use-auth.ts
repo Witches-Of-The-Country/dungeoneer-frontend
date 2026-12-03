@@ -1,7 +1,14 @@
 "use client";
 
 import { useEffect, useState, useCallback, useMemo } from "react";
-import { UserProfile, getStoredToken, getStoredUser, clearAuth, toggleDmRole } from "@/lib/api/auth";
+import {
+  UserProfile,
+  getStoredToken,
+  getStoredUser,
+  clearAuth,
+  toggleDmRole,
+  getAuthSessionEpoch,
+} from "@/lib/api/auth";
 import { apiFetch } from "@/lib/api/client";
 
 export function useAuth() {
@@ -34,6 +41,7 @@ export function useAuth() {
     if (!currentToken && !storedUser) return;
 
     let isMounted = true;
+    const requestEpoch = getAuthSessionEpoch();
     setIsLoading(true);
 
     apiFetch<UserProfile>("/api/auth/me", {
@@ -41,14 +49,21 @@ export function useAuth() {
       suppressErrorToast: true,
     })
       .then((freshUser) => {
-        if (isMounted && freshUser) {
+        if (isMounted && freshUser && getAuthSessionEpoch() === requestEpoch) {
           setUser(freshUser);
         }
       })
       .catch((err: any) => {
-        if (isMounted && (err?.status === 401 || err?.status === 404)) {
-          clearAuth();
-          syncAuth();
+        if (
+          isMounted &&
+          getAuthSessionEpoch() === requestEpoch &&
+          (err?.status === 401 || err?.status === 404)
+        ) {
+          void clearAuth().finally(() => {
+            if (isMounted) {
+              syncAuth();
+            }
+          });
         }
       })
       .finally(() => {
@@ -62,8 +77,8 @@ export function useAuth() {
     };
   }, [syncAuth]);
 
-  const logout = useCallback(() => {
-    clearAuth();
+  const logout = useCallback(async () => {
+    await clearAuth();
     syncAuth();
   }, [syncAuth]);
 

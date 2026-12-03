@@ -99,6 +99,7 @@ describe('LoginForm Component & Redirect Loop Prevention', () => {
         user: { id: 'new-1', email: 'adventurer@guild.com', nickname: 'Hero', roles: ['PLAYER'] },
       };
     });
+    const navigateSpy = vi.spyOn(authApi, 'navigateTo').mockImplementation(() => {});
 
     const { container, rerender } = render(<LoginForm />);
 
@@ -125,10 +126,46 @@ describe('LoginForm Component & Redirect Loop Prevention', () => {
     rerender(<LoginForm />);
 
     await waitFor(() => {
-      expect(mockPush).toHaveBeenCalledWith('/characters/char-123');
+      expect(navigateSpy).toHaveBeenCalledWith('/characters/char-123');
     });
 
     // Verify logout was NOT called after successful authentication
     expect(mockLogout).not.toHaveBeenCalled();
+  });
+
+  it('TE-02: rejects protocol-relative or external redirect targets and falls back to /characters', async () => {
+    mockRedirectParam = '//evil.example.com';
+
+    vi.spyOn(useAuthModule, 'useAuth').mockReturnValue({
+      user: null,
+      token: null,
+      isAuthenticated: false,
+      isLoading: false,
+      isDM: false,
+      isPlayer: false,
+      logout: vi.fn(),
+      toggleDM: vi.fn(),
+      syncAuth: vi.fn(),
+    });
+
+    vi.spyOn(authApi, 'login').mockResolvedValueOnce({
+      accessToken: 'new-token',
+      user: { id: 'new-1', email: 'adventurer@guild.com', nickname: 'Hero', roles: ['PLAYER'] },
+    });
+    const navigateSpy = vi.spyOn(authApi, 'navigateTo').mockImplementation(() => {});
+
+    const { container } = render(<LoginForm />);
+
+    fireEvent.change(container.querySelector('input[name="email"]')!, {
+      target: { value: 'adventurer@guild.com' },
+    });
+    fireEvent.change(container.querySelector('input[name="password"]')!, {
+      target: { value: 'SecretPassword123!' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /desvendar os mistérios/i }));
+
+    await waitFor(() => {
+      expect(navigateSpy).toHaveBeenCalledWith('/characters');
+    });
   });
 });

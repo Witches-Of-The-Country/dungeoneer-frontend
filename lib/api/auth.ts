@@ -37,6 +37,17 @@ export interface PublicKeyResponse {
 
 let inMemoryToken: string | null = null;
 let cachedPublicKey: CryptoKey | null = null;
+let authSessionEpoch = 0;
+
+export function getAuthSessionEpoch(): number {
+  return authSessionEpoch;
+}
+
+export function navigateTo(url: string): void {
+  if (typeof window !== 'undefined') {
+    window.location.assign(url);
+  }
+}
 
 function setCookie(name: string, value: string, days = 7) {
   if (typeof document === 'undefined') return;
@@ -142,20 +153,21 @@ export function getCookie(name: string): string | null {
 
 function persistAuthSession(data: AuthResponse) {
   if (typeof window === 'undefined') return;
+  authSessionEpoch += 1;
   inMemoryToken = data.accessToken;
   const userJson = JSON.stringify(data.user);
 
-  // Persist JWT token in localStorage and cookies for Next.js edge middleware and session rehydration
+  // Persist JWT token in localStorage and lightweight JS fallback cookie
+  // (avoid writing backend-owned HttpOnly dungeoneer_auth_token via document.cookie)
   window.localStorage.setItem(AUTH_TOKEN_KEY, data.accessToken);
   window.localStorage.setItem('dungeoneer_token', data.accessToken);
-  setCookie(AUTH_TOKEN_KEY, data.accessToken);
   setCookie('dungeoneer_token', data.accessToken);
 
-  // Persist user profile for UI rendering
+  // Persist user profile in localStorage only (avoid >4KB cookies with base64 avatars)
   window.localStorage.setItem(AUTH_USER_KEY, userJson);
   window.localStorage.setItem('dungeoneer_user', userJson);
-  setCookie(AUTH_USER_KEY, userJson);
-  setCookie('dungeoneer_user', userJson);
+  deleteCookie(AUTH_USER_KEY);
+  deleteCookie('dungeoneer_user');
 
   window.dispatchEvent(new Event('auth-state-change'));
 }
@@ -200,27 +212,27 @@ export function getToken(): string | null {
   if (inMemoryToken) {
     if (isTokenExpired(inMemoryToken)) {
       inMemoryToken = null;
-      return null;
+    } else {
+      return inMemoryToken;
     }
-    return inMemoryToken;
   }
   if (typeof window === 'undefined') return null;
-  const token =
-    getCookie(AUTH_TOKEN_KEY) ||
-    getCookie('dungeoneer_token') ||
-    window.localStorage.getItem(AUTH_TOKEN_KEY) ||
-    window.localStorage.getItem('dungeoneer_token');
-  if (!token) return null;
-  if (isTokenExpired(token)) {
+  const candidates = [
+    getCookie('dungeoneer_token'),
+    window.localStorage.getItem(AUTH_TOKEN_KEY),
+    window.localStorage.getItem('dungeoneer_token'),
+    getCookie(AUTH_TOKEN_KEY),
+  ];
+  const validToken = candidates.find((t) => t && !isTokenExpired(t)) ?? null;
+  if (!validToken) {
     inMemoryToken = null;
     window.localStorage.removeItem(AUTH_TOKEN_KEY);
     window.localStorage.removeItem('dungeoneer_token');
-    deleteCookie(AUTH_TOKEN_KEY);
     deleteCookie('dungeoneer_token');
     return null;
   }
-  inMemoryToken = token;
-  return token;
+  inMemoryToken = validToken;
+  return validToken;
 }
 
 export const getAccessToken = getToken;
@@ -278,25 +290,31 @@ export async function updateAvatar(avatarUrl: string): Promise<UserProfile> {
 }
 
 export async function logout(): Promise<void> {
-  try {
-    await apiFetch('/api/auth/logout', { method: 'POST', skipAuth: true });
-  } catch {
-    // Ignore network error on logout
-  }
-
+  authSessionEpoch += 1;
   inMemoryToken = null;
+
   if (typeof window !== 'undefined') {
     window.localStorage.removeItem(AUTH_TOKEN_KEY);
     window.localStorage.removeItem('dungeoneer_token');
     window.localStorage.removeItem(AUTH_USER_KEY);
     window.localStorage.removeItem('dungeoneer_user');
 
-    deleteCookie(AUTH_TOKEN_KEY);
     deleteCookie('dungeoneer_token');
     deleteCookie(AUTH_USER_KEY);
     deleteCookie('dungeoneer_user');
 
     window.dispatchEvent(new Event('auth-state-change'));
+  }
+
+  try {
+    await apiFetch('/api/auth/logout', {
+      method: 'POST',
+      skipAuth: true,
+      keepalive: true,
+      suppressErrorToast: true,
+    });
+  } catch {
+    // Ignore network error on logout; local session is already cleared
   }
 }
 

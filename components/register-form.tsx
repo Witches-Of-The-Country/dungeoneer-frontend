@@ -1,7 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useState, useEffect, useRef } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
@@ -28,7 +27,7 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { register } from "@/lib/api/auth";
+import { register, navigateTo } from "@/lib/api/auth";
 import { useAuth } from "@/lib/hooks/use-auth";
 
 export const registerSchema = z.object({
@@ -46,14 +45,14 @@ export function RegisterForm() {
   const [showPassword, setShowPassword] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const router = useRouter();
   const { isAuthenticated, isLoading } = useAuth();
+  const isSubmittingRef = useRef(false);
 
   useEffect(() => {
-    if (!isLoading && isAuthenticated) {
-      router.replace("/characters");
+    if (!isLoading && isAuthenticated && !isSubmittingRef.current) {
+      navigateTo("/characters");
     }
-  }, [isAuthenticated, isLoading, router]);
+  }, [isAuthenticated, isLoading]);
 
   const form = useForm<z.infer<typeof registerSchema>>({
     resolver: zodResolver(registerSchema),
@@ -69,6 +68,7 @@ export function RegisterForm() {
   async function onSubmit(values: z.infer<typeof registerSchema>) {
     setServerError(null);
     setLoading(true);
+    isSubmittingRef.current = true;
 
     try {
       const roles: string[] = [];
@@ -87,8 +87,9 @@ export function RegisterForm() {
         roles: roles.length > 0 ? roles : ["PLAYER"],
       });
       toast.success("Cadastro realizado com sucesso! Bem-vindo à Guilda.");
-      router.push("/characters");
+      navigateTo("/characters");
     } catch (err: unknown) {
+      isSubmittingRef.current = false;
       if (err instanceof Error) {
         setServerError(err.message);
       } else {

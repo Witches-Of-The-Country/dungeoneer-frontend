@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
@@ -25,7 +25,7 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
-import { login } from "@/lib/api/auth";
+import { login, navigateTo } from "@/lib/api/auth";
 import { useAuth } from "@/lib/hooks/use-auth";
 
 export const loginSchema = z.object({
@@ -39,11 +39,11 @@ export function LoginForm() {
   const [showPassword, setShowPassword] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const router = useRouter();
   const searchParams = useSearchParams();
   const redirectTarget = searchParams.get("redirect");
   const { isAuthenticated, isLoading, logout } = useAuth();
   const hasCleanedStaleSessionRef = useRef(false);
+  const isSubmittingRef = useRef(false);
 
   const form = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
@@ -60,21 +60,22 @@ export function LoginForm() {
     if (redirectTarget && !hasCleanedStaleSessionRef.current) {
       hasCleanedStaleSessionRef.current = true;
       if (isAuthenticated) {
-        logout();
+        void logout();
       }
       return;
     }
 
-    // Only auto-redirect if the user navigated to /login directly without a redirect parameter.
-    // When redirectTarget is present, navigation is explicitly handled by onSubmit upon successful login.
-    if (!redirectTarget && !isLoading && isAuthenticated) {
-      router.replace("/characters");
+    // Only auto-redirect if the user navigated to /login directly without a redirect parameter
+    // and is not actively submitting the login form.
+    if (!redirectTarget && !isLoading && isAuthenticated && !isSubmittingRef.current) {
+      navigateTo("/characters");
     }
-  }, [isAuthenticated, isLoading, redirectTarget, logout, router]);
+  }, [isAuthenticated, isLoading, redirectTarget, logout]);
 
   async function onSubmit(values: LoginFormValues) {
     setErrorMessage(null);
     setLoading(true);
+    isSubmittingRef.current = true;
 
     try {
       await login(values);
@@ -83,8 +84,9 @@ export function LoginForm() {
         redirectTarget && redirectTarget.startsWith("/") && !redirectTarget.startsWith("//")
           ? redirectTarget
           : "/characters";
-      router.push(safeTarget);
+      navigateTo(safeTarget);
     } catch (err: unknown) {
+      isSubmittingRef.current = false;
       if (err instanceof Error) {
         setErrorMessage(err.message);
       } else {

@@ -3,7 +3,6 @@
 import { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -25,16 +24,16 @@ import {
 } from "lucide-react";
 import { ModeToggle } from "@/components/mode-toggle";
 import { useAuth } from "@/lib/hooks/use-auth";
+import { navigateTo } from "@/lib/api/auth";
 
 export function Navbar() {
   const { user, isAuthenticated, isLoading, isDM, logout, toggleDM } = useAuth();
   const [togglingDm, setTogglingDm] = useState(false);
-  const router = useRouter();
   const logoHref = !isLoading && isAuthenticated ? "/characters" : "/";
 
-  const handleLogout = () => {
-    logout();
-    router.push("/login");
+  const handleLogout = async () => {
+    await logout();
+    navigateTo("/login");
   };
 
   const handleToggleDm = async (e: React.MouseEvent) => {
@@ -60,7 +59,7 @@ export function Navbar() {
     <header className="sticky top-0 z-50 w-full border-b border-border/50 bg-background/80 backdrop-blur-md shadow-sm">
       <div className="container mx-auto py-2 md:py-2.5 px-4 flex justify-between items-center">
         <div className="flex items-center gap-2">
-          <Link href={logoHref} className="flex items-center">
+          <Link href={logoHref} prefetch={false} className="flex items-center">
             <Image
               src="/logo.png"
               alt="Dungeoneer"
@@ -86,7 +85,7 @@ export function Navbar() {
 
           {!isLoading && isAuthenticated && user ? (
             <>
-              <Link href="/characters">
+              <Link href="/characters" prefetch={false}>
                 <Button variant="ghost" className="flex items-center gap-2">
                   <ScrollText className="w-4 h-4 text-primary" />
                   Meus Personagens
@@ -139,6 +138,7 @@ export function Navbar() {
                   <DropdownMenuItem asChild>
                     <Link
                       href="/profile"
+                      prefetch={false}
                       className="w-full cursor-pointer flex items-center gap-2"
                     >
                       <UserIcon className="w-4 h-4 text-primary" /> Meu Perfil
@@ -167,6 +167,7 @@ export function Navbar() {
                   <DropdownMenuItem asChild>
                     <Link
                       href="/characters"
+                      prefetch={false}
                       className="w-full cursor-pointer flex items-center gap-2"
                     >
                       <ScrollText className="w-4 h-4" /> Meus Personagens
@@ -237,6 +238,7 @@ export function Navbar() {
                   <DropdownMenuItem asChild>
                     <Link
                       href="/profile"
+                      prefetch={false}
                       className="w-full cursor-pointer flex items-center gap-2"
                     >
                       <UserIcon className="w-4 h-4 text-primary" /> Meu Perfil
@@ -264,6 +266,7 @@ export function Navbar() {
                   <DropdownMenuItem asChild>
                     <Link
                       href="/characters"
+                      prefetch={false}
                       className="w-full cursor-pointer flex items-center gap-2"
                     >
                       <ScrollText className="w-4 h-4" /> Meus Personagens
