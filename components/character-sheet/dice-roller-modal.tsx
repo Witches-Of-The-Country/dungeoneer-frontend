@@ -55,6 +55,10 @@ interface DiceRollerModalProps {
   isOpen: boolean;
   onClose: () => void;
   title: string;
+  mode?: 'COMBAT' | 'CHECK';
+  checkTypeLabel?: string;
+  checkModifier?: number;
+  checkBreakdown?: string;
   attackBonus?: number | null;
   saveAbility?: string | null;
   saveDc?: number | null;
@@ -86,6 +90,10 @@ export function DiceRollerModal({
   isOpen,
   onClose,
   title,
+  mode = 'COMBAT',
+  checkTypeLabel,
+  checkModifier = 0,
+  checkBreakdown,
   attackBonus,
   saveAbility,
   saveDc,
@@ -125,6 +133,8 @@ export function DiceRollerModal({
   const [useVersatile, setUseVersatile] = useState<boolean>(false);
   const [enabledConditionals, setEnabledConditionals] = useState<Record<number, boolean>>({});
   const [selectedDamageTypes, setSelectedDamageTypes] = useState<Record<number, string>>({});
+  const [checkModeType, setCheckModeType] = useState<'NORMAL' | 'ADVANTAGE' | 'DISADVANTAGE'>('NORMAL');
+  const [checkD20Rolls, setCheckD20Rolls] = useState<number[] | null>(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -142,8 +152,30 @@ export function DiceRollerModal({
       setUseVersatile(false);
       setEnabledConditionals({});
       setSelectedDamageTypes({});
+      setCheckModeType('NORMAL');
+      setCheckD20Rolls(null);
     }
   }, [isOpen, title]);
+
+  const rollCheckD20 = () => {
+    if (checkModeType === 'NORMAL') {
+      setCheckD20Rolls([Math.floor(Math.random() * 20) + 1]);
+    } else {
+      const d1 = Math.floor(Math.random() * 20) + 1;
+      const d2 = Math.floor(Math.random() * 20) + 1;
+      setCheckD20Rolls([d1, d2]);
+    }
+  };
+
+  const chosenCheckD20 =
+    checkD20Rolls !== null
+      ? checkModeType === 'ADVANTAGE' && checkD20Rolls.length === 2
+        ? Math.max(checkD20Rolls[0], checkD20Rolls[1])
+        : checkModeType === 'DISADVANTAGE' && checkD20Rolls.length === 2
+          ? Math.min(checkD20Rolls[0], checkD20Rolls[1])
+          : checkD20Rolls[0]
+      : null;
+  const totalCheckResult = chosenCheckD20 !== null ? chosenCheckD20 + checkModifier : null;
 
   const consumeChargeOnce = () => {
     if (!isHealing && onConsumeCharge && !chargeConsumed) {
@@ -360,13 +392,118 @@ export function DiceRollerModal({
             </DialogTitle>
           </div>
           <DialogDescription>
-            {isAdvantage
-              ? 'Ataque com Vantagem (rola 2d20 e mantém o maior dado).'
-              : 'Rolagens independentes para cada efeito da habilidade ou magia.'}
+            {mode === 'CHECK'
+              ? checkTypeLabel || 'Teste de d20 com suporte a Normal, Vantagem ou Desvantagem.'
+              : isAdvantage
+                ? 'Ataque com Vantagem (rola 2d20 e mantém o maior dado).'
+                : 'Rolagens independentes para cada efeito da habilidade ou magia.'}
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4 py-2">
+          {mode === 'CHECK' ? (
+            <div className="p-4 rounded-xl border border-primary/25 bg-background/50 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="text-xs text-muted-foreground block">
+                    Modificador: <strong className="text-primary font-mono">{checkModifier >= 0 ? `+${checkModifier}` : checkModifier}</strong>
+                  </span>
+                  {checkBreakdown && (
+                    <span className="text-[11px] text-slate-400 font-mono">{checkBreakdown}</span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1" role="group" aria-label="Modo de rolagem">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={checkModeType === 'NORMAL' ? 'default' : 'outline'}
+                    onClick={() => setCheckModeType('NORMAL')}
+                    className="h-7 px-2.5 text-xs"
+                  >
+                    Normal
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={checkModeType === 'ADVANTAGE' ? 'default' : 'outline'}
+                    onClick={() => setCheckModeType('ADVANTAGE')}
+                    className="h-7 px-2.5 text-xs"
+                  >
+                    Vantagem (2d20↑)
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={checkModeType === 'DISADVANTAGE' ? 'default' : 'outline'}
+                    onClick={() => setCheckModeType('DISADVANTAGE')}
+                    className="h-7 px-2.5 text-xs"
+                  >
+                    Desvantagem (2d20↓)
+                  </Button>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-3 pt-2 border-t border-border/40">
+                <div className="flex items-baseline gap-2">
+                  <span
+                    data-testid="check-roll-total"
+                    className={`text-4xl font-extrabold font-mono ${
+                      chosenCheckD20 === 20
+                        ? 'text-emerald-400'
+                        : chosenCheckD20 === 1
+                          ? 'text-red-400'
+                          : 'text-primary'
+                    }`}
+                  >
+                    {totalCheckResult !== null ? totalCheckResult : '-'}
+                  </span>
+                  {chosenCheckD20 === 20 && (
+                    <span className="text-xs font-bold uppercase tracking-wider text-emerald-400">
+                      Natural 20!
+                    </span>
+                  )}
+                  {chosenCheckD20 === 1 && (
+                    <span className="text-xs font-bold uppercase tracking-wider text-red-400">
+                      Natural 1!
+                    </span>
+                  )}
+                </div>
+
+                <Button type="button" size="sm" onClick={rollCheckD20}>
+                  <Dices className="w-4 h-4 mr-1.5" />
+                  Rolar d20
+                </Button>
+              </div>
+
+              {checkD20Rolls && (
+                <div className="text-xs font-mono text-slate-300 flex flex-wrap items-center gap-2 bg-black/30 px-3 py-2 rounded border border-border/30">
+                  <span>Dados:</span>
+                  {checkD20Rolls.map((val, idx) => {
+                    const isKept =
+                      checkD20Rolls.length === 1 ||
+                      (val === chosenCheckD20 && (idx === 0 || checkD20Rolls[0] !== chosenCheckD20));
+                    return (
+                      <span
+                        key={idx}
+                        className={`px-1.5 py-0.5 rounded ${
+                          isKept
+                            ? 'bg-primary/20 text-primary font-bold border border-primary/40'
+                            : 'text-slate-500 line-through'
+                        }`}
+                      >
+                        d20={val}
+                      </span>
+                    );
+                  })}
+                  <span className="text-slate-400">
+                    {checkModifier >= 0 ? `+ ${checkModifier}` : `- ${Math.abs(checkModifier)}`} ={' '}
+                    <strong className="text-white">{totalCheckResult}</strong>
+                  </span>
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
           {/* 1. Attack Roll Section */}
           {hasAttackSection && (
             <div className="p-4 rounded-xl border border-primary/20 bg-background/50 flex items-center justify-between">
@@ -715,6 +852,8 @@ export function DiceRollerModal({
                 </div>
               )}
             </div>
+          )}
+            </>
           )}
         </div>
       </DialogContent>

@@ -160,11 +160,19 @@ describe('InventoryTab — Equipment Slots Grid', () => {
     });
   });
 
-  it('equips an unequipped weapon into default hand slot', async () => {
+  it('TR-07: opens hand-slot decision modal when equipping a 1H weapon and dispatches selected hand', async () => {
     renderWithQuery(<InventoryTab character={mockCharacterWithEquipment} />);
+
+    // Expand Armas accordion
+    fireEvent.click(screen.getByRole('button', { name: /Armas/i }));
 
     const equipBtn = screen.getByRole('button', { name: /^Equipar$/i });
     fireEvent.click(equipBtn);
+
+    // Hand-slot decision modal opens with Mão Direita & Mão Esquerda
+    const rightHandBtn = await screen.findByTestId('btn-equip-right-hand');
+    expect(screen.getByTestId('btn-equip-left-hand')).toBeTruthy();
+    fireEvent.click(rightHandBtn);
 
     await waitFor(() => {
       expect(apiFetchSpy).toHaveBeenCalledWith(
@@ -172,6 +180,118 @@ describe('InventoryTab — Equipment Slots Grid', () => {
         expect.objectContaining({
           method: 'PATCH',
           body: JSON.stringify({ equipped: true, equippedSlot: 'RIGHT_HAND' }),
+        })
+      );
+    });
+  });
+
+  it('TR-07: TWO_HANDED weapon occupies both RIGHT_HAND and LEFT_HAND in grid and equips directly to RIGHT_HAND', async () => {
+    const charWithTwoHanded = {
+      ...mockCharacterWithEquipment,
+      inventory: [
+        {
+          id: 'ci-greatsword',
+          characterId: 'char-slots-test',
+          itemId: 'item-greatsword',
+          name: 'Espada Grande',
+          itemCategory: 'WEAPON',
+          itemType: 'Arma Marcial',
+          rarity: 'NONE',
+          attunement: false,
+          equipped: true,
+          equippedSlot: 'RIGHT_HAND',
+          attuned: false,
+          quantity: 1,
+          mechanicalProperties: { properties: ['HEAVY', 'TWO_HANDED'] },
+        },
+        {
+          id: 'ci-maul',
+          characterId: 'char-slots-test',
+          itemId: 'item-maul',
+          name: 'Malho',
+          itemCategory: 'WEAPON',
+          itemType: 'Arma Marcial',
+          rarity: 'NONE',
+          attunement: false,
+          equipped: false,
+          equippedSlot: null,
+          attuned: false,
+          quantity: 1,
+          mechanicalProperties: { properties: ['HEAVY', 'TWO_HANDED'] },
+        },
+      ],
+    } as unknown as CharacterResponse;
+
+    renderWithQuery(<InventoryTab character={charWithTwoHanded} />);
+
+    // Both RIGHT_HAND and LEFT_HAND show Espada Grande
+    expect(screen.getByTestId('equipment-slot-right_hand')).toHaveTextContent('Espada Grande');
+    expect(screen.getByTestId('equipment-slot-left_hand')).toHaveTextContent('Espada Grande');
+    expect(screen.getByTestId('equipment-slot-left_hand')).toHaveTextContent('(Duas Mãos)');
+    expect(screen.getByText('2 / 12 ocupados')).toBeTruthy();
+
+    // Equipping another TWO_HANDED weapon bypasses hand-picker modal and goes directly to RIGHT_HAND
+    fireEvent.click(screen.getByRole('button', { name: /Armas/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Equipar$/i }));
+
+    expect(screen.queryByTestId('btn-equip-right-hand')).toBeNull();
+    await waitFor(() => {
+      expect(apiFetchSpy).toHaveBeenCalledWith(
+        expect.stringContaining('/api/characters/char-slots-test/items/ci-maul'),
+        expect.objectContaining({
+          method: 'PATCH',
+          body: JSON.stringify({ equipped: true, equippedSlot: 'RIGHT_HAND' }),
+        })
+      );
+    });
+  });
+
+  it('TR-08 & TE-05: opens partial-discard modal for stacked items, validates bounds, and dispatches PATCH or DELETE', async () => {
+    const charWithStack = {
+      ...mockCharacterWithEquipment,
+      inventory: [
+        {
+          id: 'ci-arrows',
+          characterId: 'char-slots-test',
+          itemId: 'item-arrows',
+          name: 'Flechas',
+          itemCategory: 'ADVENTURING_GEAR',
+          itemType: 'Munição',
+          rarity: 'NONE',
+          attunement: false,
+          equipped: false,
+          equippedSlot: null,
+          attuned: false,
+          quantity: 5,
+        },
+      ],
+    } as unknown as CharacterResponse;
+
+    renderWithQuery(<InventoryTab character={charWithStack} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Equipamento de Aventura/i }));
+    fireEvent.click(screen.getByTitle('Remover'));
+
+    const qtyInput = await screen.findByTestId('input-discard-qty');
+    const confirmBtn = screen.getByTestId('btn-confirm-discard');
+
+    // TE-05: out-of-range values disable confirm button
+    fireEvent.change(qtyInput, { target: { value: '0' } });
+    expect(confirmBtn).toBeDisabled();
+    fireEvent.change(qtyInput, { target: { value: '6' } });
+    expect(confirmBtn).toBeDisabled();
+
+    // TR-08: partial discard (2 of 5 -> PATCH quantity: 3)
+    fireEvent.change(qtyInput, { target: { value: '2' } });
+    expect(confirmBtn).not.toBeDisabled();
+    fireEvent.click(confirmBtn);
+
+    await waitFor(() => {
+      expect(apiFetchSpy).toHaveBeenCalledWith(
+        expect.stringContaining('/api/characters/char-slots-test/items/ci-arrows'),
+        expect.objectContaining({
+          method: 'PATCH',
+          body: JSON.stringify({ quantity: 3 }),
         })
       );
     });

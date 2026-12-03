@@ -121,6 +121,7 @@ describe('SpellsTab & StatusEffectsBar', () => {
       />
     );
 
+    fireEvent.click(screen.getByRole('button', { name: /^3º Círculo/i }));
     expect(screen.getByText('Bola de Fogo')).toBeTruthy();
     expect(screen.getAllByText('3º Círculo').length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText('Pact 2º Círculo')).toBeTruthy();
@@ -188,6 +189,8 @@ describe('SpellsTab & StatusEffectsBar', () => {
     expect(screen.getByText('Espaços de Magia (Padrão)')).toBeTruthy();
     expect(screen.queryByText('Magia de Pacto (Descanso Curto)')).toBeNull();
 
+    fireEvent.click(screen.getByRole('button', { name: /^3º Círculo/i }));
+
     // Clicking Preparada stops propagation and does not open SpellDetailModal
     fireEvent.click(screen.getByRole('button', { name: 'Preparada' }));
     expect(mockPrepareMutate).toHaveBeenCalledWith({ entryId: 'entry-1', isPrepared: false });
@@ -237,6 +240,7 @@ describe('SpellsTab & StatusEffectsBar', () => {
       />
     );
 
+    fireEvent.click(screen.getByRole('button', { name: /^3º Círculo/i }));
     fireEvent.click(screen.getByText('Conjurar'));
     const confirmButtons = screen.getAllByRole('button', { name: 'Conjurar' });
     fireEvent.click(confirmButtons[confirmButtons.length - 1]);
@@ -249,5 +253,41 @@ describe('SpellsTab & StatusEffectsBar', () => {
     expect(screen.queryByText('Rolar Ataque')).toBeNull();
     expect(screen.queryByText('Rolar Cura')).toBeNull();
     expect(screen.queryByText('Rolar PV Temporários')).toBeNull();
+  });
+
+  it('groups spells by level or school via selector, collapses accordion, and handles empty search', () => {
+    renderWithQuery(
+      <SpellsTab
+        characterId="char-1"
+        canAct={true}
+        spellSlots={[]}
+      />
+    );
+
+    // Default grouping: by level (collapsed by default)
+    const levelHeader = screen.getAllByRole('button', { name: /3º Círculo/i })[0];
+    expect(levelHeader.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByText('Bola de Fogo')).toBeNull();
+
+    fireEvent.click(levelHeader);
+    expect(levelHeader.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByText('Bola de Fogo')).toBeTruthy();
+
+    // Switch grouping to school (starts collapsed)
+    fireEvent.change(screen.getByLabelText('Agrupar magias por'), { target: { value: 'SCHOOL' } });
+    const schoolHeader = screen.getAllByRole('button', { name: /Evocação/i })[0];
+    expect(schoolHeader.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByText('Bola de Fogo')).toBeNull();
+
+    // Expand school accordion
+    fireEvent.click(schoolHeader);
+    expect(schoolHeader.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByText('Bola de Fogo')).toBeTruthy();
+
+    // Empty search results (TE-02)
+    fireEvent.change(screen.getByPlaceholderText('Buscar no grimório...'), {
+      target: { value: 'Magia Inexistente' },
+    });
+    expect(screen.getByText('Nenhuma magia encontrada no grimório.')).toBeTruthy();
   });
 });

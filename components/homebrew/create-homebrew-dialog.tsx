@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { formatSpeed } from '@/lib/utils';
 import { X, Sparkles, AlertCircle, Loader2, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -3175,14 +3176,18 @@ export function CreateHomebrewDialog({
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">
-                      Deslocamento (metros/pés)
+                      Deslocamento (pés)
                     </label>
                     <input
                       type="number"
+                      min={5}
                       value={speed}
                       onChange={(e) => setSpeed(Number(e.target.value))}
                       className="w-full bg-slate-900 border border-slate-700 rounded px-3 py-2 text-sm text-amber-50"
                     />
+                    <span className="mt-1 block text-[11px] text-amber-300/80">
+                      Equivalente: {formatSpeed(speed)}
+                    </span>
                   </div>
                   <div>
                     <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">

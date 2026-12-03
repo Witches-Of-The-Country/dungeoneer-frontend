@@ -145,6 +145,7 @@ export interface CharacterItem {
   attunement: boolean;
   cost?: string;
   weight?: string;
+  weightKg?: number;
   description?: string;
   slug?: string;
   ruleset?: string;
@@ -247,6 +248,12 @@ export interface CharacterResponse {
   allowAbilityReroll?: boolean;
   spellSlots?: CharacterSpellSlot[];
   combatState?: CombatState | null;
+  carriedWeightKg?: number;
+  carryingCapacityKg?: number;
+  encumberedThresholdKg?: number | null;
+  heavilyEncumberedThresholdKg?: number | null;
+  encumbranceStatus?: 'NORMAL' | 'ENCUMBERED' | 'HEAVILY_ENCUMBERED' | 'OVER_CAPACITY' | string;
+  effectiveSpeed?: number;
   createdAt?: string;
   updatedAt?: string;
 }

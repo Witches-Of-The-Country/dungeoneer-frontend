@@ -19,6 +19,7 @@ import {
 } from '@/lib/api/characters';
 import { useInfiniteSpells, type Spell } from '@/lib/api/encyclopedia';
 import { Button } from '@/components/ui/button';
+import { Accordion } from '@/components/ui/accordion';
 import { SpellDetailModal } from '@/components/encyclopedia/spell-detail-modal';
 import { CastSpellModal } from './cast-spell-modal';
 import { DiceRollerModal } from './dice-roller-modal';
@@ -80,6 +81,7 @@ export function SpellsTab({
   const updateCharacterMutation = useUpdateCharacter();
 
   const [modeFilter, setModeFilter] = useState<string>('ALL');
+  const [groupBy, setGroupBy] = useState<'LEVEL' | 'SCHOOL'>('LEVEL');
   const [search, setSearch] = useState('');
   const [castingSpell, setCastingSpell] = useState<CharacterSpell | null>(null);
   const [selectedSpell, setSelectedSpell] = useState<CharacterSpell | null>(null);
@@ -112,6 +114,45 @@ export function SpellsTab({
       return true;
     });
   }, [spells, modeFilter, search]);
+
+  const groupedSpells = useMemo(() => {
+    const groups = new Map<string, { key: string; label: string; sortOrder: number; items: CharacterSpell[] }>();
+
+    filteredSpells.forEach((spell) => {
+      if (groupBy === 'LEVEL') {
+        const lvl = spell.level ?? 0;
+        const key = `LVL_${lvl}`;
+        const label = lvl === 0 ? 'Truques' : `${lvl}º Círculo`;
+        const existing = groups.get(key);
+        if (existing) {
+          existing.items.push(spell);
+        } else {
+          groups.set(key, { key, label, sortOrder: lvl, items: [spell] });
+        }
+      } else {
+        const rawSchool = spell.school?.trim();
+        const label = rawSchool ? rawSchool : 'Outros';
+        const key = `SCHOOL_${label.toLowerCase()}`;
+        const existing = groups.get(key);
+        if (existing) {
+          existing.items.push(spell);
+        } else {
+          groups.set(key, { key, label, sortOrder: label === 'Outros' ? 1 : 0, items: [spell] });
+        }
+      }
+    });
+
+    const list = Array.from(groups.values());
+    if (groupBy === 'LEVEL') {
+      list.sort((a, b) => a.sortOrder - b.sortOrder);
+    } else {
+      list.sort((a, b) => {
+        if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
+        return a.label.localeCompare(b.label, 'pt-BR');
+      });
+    }
+    return list;
+  }, [filteredSpells, groupBy]);
 
   const standardSlots = spellSlots.filter((s) => s.slotType === 'STANDARD' && s.slotsMax > 0);
   const pactSlots = spellSlots.filter((s) => s.slotType === 'PACT' && s.slotsMax > 0);
@@ -296,10 +337,9 @@ export function SpellsTab({
   };
 
   const handleApplyTempHp = (amount: number) => {
-    const nextThp = Math.max(hitPointsTemp, amount);
     updateCharacterMutation.mutate({
       id: characterId,
-      payload: { hitPointsTemp: nextThp },
+      payload: { hitPointsTemp: amount },
     });
   };
 
@@ -542,6 +582,15 @@ export function SpellsTab({
             <option value="ALWAYS_PREPARED">Sempre Preparadas (Oath/Domínio)</option>
             <option value="INNATE">Inatas / Talento</option>
           </select>
+          <select
+            aria-label="Agrupar magias por"
+            value={groupBy}
+            onChange={(e) => setGroupBy(e.target.value as 'LEVEL' | 'SCHOOL')}
+            className="rounded-md border border-border bg-background px-2.5 py-1.5 text-xs"
+          >
+            <option value="LEVEL">Agrupar: Por Nível</option>
+            <option value="SCHOOL">Agrupar: Por Escola</option>
+          </select>
         </div>
 
         <Button type="button" size="sm" onClick={() => setAddModalOpen(true)}>
@@ -559,8 +608,11 @@ export function SpellsTab({
           Nenhuma magia encontrada no grimório.
         </div>
       ) : (
-        <div className="space-y-2">
-          {filteredSpells.map((spell) => (
+        <div className="space-y-3">
+          {groupedSpells.map((group) => (
+            <Accordion key={group.key} title={group.label} count={group.items.length}>
+              <div className="space-y-2">
+                {group.items.map((spell) => (
             <div
               key={spell.id}
               role="button"
@@ -639,6 +691,9 @@ export function SpellsTab({
                 </Button>
               </div>
             </div>
+                ))}
+              </div>
+            </Accordion>
           ))}
         </div>
       )}

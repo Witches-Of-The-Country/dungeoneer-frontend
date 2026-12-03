@@ -12,6 +12,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Users, Footprints, Maximize2, Sparkles, Edit3 } from 'lucide-react';
 import { LineageSummary } from '@/lib/api/encyclopedia';
+import { formatSpeed } from '@/lib/utils';
 
 export interface LineageDetailModalProps {
   lineage: LineageSummary | null;
@@ -68,7 +69,7 @@ export function LineageDetailModal({ lineage, open, onClose, onEdit }: LineageDe
               Tamanho: {lineage.size || 'Médio'}
             </Badge>
             <Badge variant="secondary" className="bg-slate-800 text-slate-300 text-xs">
-              Deslocamento: {lineage.speed || 30} pés (9m)
+              Deslocamento: {formatSpeed(lineage.speed)}
             </Badge>
           </div>
         </DialogHeader>
@@ -80,7 +81,7 @@ export function LineageDetailModal({ lineage, open, onClose, onEdit }: LineageDe
               <span className="text-slate-400 flex items-center gap-1 font-semibold text-[11px] uppercase">
                 <Footprints className="w-3.5 h-3.5 text-amber-400" /> Deslocamento Base
               </span>
-              <p className="font-bold text-amber-300">{lineage.speed ? `${lineage.speed} pés (9m)` : '9 metros'}</p>
+              <p className="font-bold text-amber-300">{formatSpeed(lineage.speed)}</p>
             </div>
             <div className="p-2.5 bg-slate-900/80 rounded border border-slate-800 space-y-0.5">
               <span className="text-slate-400 flex items-center gap-1 font-semibold text-[11px] uppercase">

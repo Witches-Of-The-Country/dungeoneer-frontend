@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo, useRef } from "react";
+import { formatSpeed } from "@/lib/utils";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -1190,7 +1191,7 @@ export default function CharacterCreationWizardPage() {
                         >
                           <div className="font-serif font-bold">{lin.name}</div>
                           <div className="text-xs text-slate-400">
-                            Deslocamento: {lin.speed} pés • Porte: {lin.size}
+                            Deslocamento: {formatSpeed(lin.speed)} • Porte: {lin.size}
                           </div>
                         </button>
                       ))}
@@ -1203,7 +1204,7 @@ export default function CharacterCreationWizardPage() {
                             {selectedLineage.name}
                           </h3>
                           <span className="text-xs px-2.5 py-1 rounded bg-amber-500/10 text-amber-300 border border-amber-500/30">
-                            {selectedLineage.speed} pés • {selectedLineage.size}
+                            {formatSpeed(selectedLineage.speed)} • {selectedLineage.size}
                           </span>
                         </div>
                         <p className="text-sm text-slate-300">
