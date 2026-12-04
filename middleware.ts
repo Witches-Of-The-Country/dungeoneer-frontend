@@ -35,7 +35,10 @@ export function middleware(request: NextRequest) {
     isJwtValidAndNotExpired(authCookie) || isJwtValidAndNotExpired(fallbackCookie);
 
   const pathname = request.nextUrl.pathname;
-  const isProtected = pathname.startsWith('/characters') || pathname.startsWith('/profile');
+  const isProtected =
+    pathname.startsWith('/characters') ||
+    pathname.startsWith('/profile') ||
+    pathname.startsWith('/taverns');
 
   if (isProtected && !hasValidToken) {
     const loginUrl = new URL('/login', request.url);
@@ -51,5 +54,5 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/characters/:path*', '/profile/:path*'],
+  matcher: ['/characters/:path*', '/profile/:path*', '/taverns', '/taverns/:path*'],
 };

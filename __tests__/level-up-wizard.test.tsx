@@ -5,6 +5,13 @@ import { XpProgressBar } from '@/components/character-sheet/xp-progress-bar';
 import { LevelUpWizardModal } from '@/components/character-sheet/level-up-wizard-modal';
 import { getXpProgress, CharacterResponse } from '@/lib/api/characters';
 
+vi.mock('@/lib/api/taverns', () => ({
+  useMyTaverns: () => ({ data: [], isLoading: false }),
+  usePublicTaverns: () => ({ data: [], isLoading: false }),
+  useTavernCatalog: () => ({ data: [], isLoading: false }),
+  fetchTavernCatalog: vi.fn().mockResolvedValue([]),
+}));
+
 const mockLevelUpMutate = vi.fn();
 const mockRollHpMutateAsync = vi.fn();
 

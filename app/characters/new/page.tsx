@@ -75,7 +75,11 @@ import {
   fetchFeats,
   Subclass,
   Feat,
+  type LineageSummary,
+  type ArchetypeSummary,
 } from "@/lib/api/encyclopedia";
+import { fetchTavernCatalog, useTavernCatalog } from "@/lib/api/taverns";
+import { TavernSelector } from "@/components/taverns/tavern-selector";
 import {
   CLASS_SKILL_OPTIONS,
   translateReferenceName,
@@ -328,30 +332,60 @@ export default function CharacterCreationWizardPage() {
   const [originFeats, setOriginFeats] = useState<Feat[]>([]);
   const [selectedOriginFeatId, setSelectedOriginFeatId] = useState<string>("");
 
-  // Queries for Reference Data (SRD + HOMEBREW)
+  // Tavern Homebrew Selection
+  const [selectedTavernIds, setSelectedTavernIds] = useState<string[]>([]);
+  const [tavernModuleTag, setTavernModuleTag] = useState("");
+
+  // Queries for Reference Data (SRD + Selected Taverns)
   const { data: srdLineages = [], isLoading: loadingLineages } =
     useReferenceLineages(watchedRuleset);
-  const { data: homebrewLineages = [] } = useReferenceLineages("HOMEBREW");
+  const { data: tavernLineageEntries = [] } = useTavernCatalog(
+    {
+      tavernIds: selectedTavernIds,
+      category: "lineages",
+      moduleTag: tavernModuleTag.trim() || undefined,
+      limit: 100,
+    },
+    selectedTavernIds.length > 0
+  );
   const lineages = useMemo(() => {
     const seen = new Set<string>();
+    const homebrewLineages: LineageSummary[] = tavernLineageEntries.map((entry) => ({
+      ...(entry.data as unknown as LineageSummary),
+      id: entry.id,
+      ruleset: "HOMEBREW",
+    }));
     return [...srdLineages, ...homebrewLineages].filter((item) => {
       if (seen.has(item.id)) return false;
       seen.add(item.id);
       return true;
     });
-  }, [srdLineages, homebrewLineages]);
+  }, [srdLineages, tavernLineageEntries]);
 
   const { data: srdClasses = [], isLoading: loadingClasses } =
     useReferenceClasses(watchedRuleset);
-  const { data: homebrewClasses = [] } = useReferenceClasses("HOMEBREW");
+  const { data: tavernClassEntries = [] } = useTavernCatalog(
+    {
+      tavernIds: selectedTavernIds,
+      category: "archetypes",
+      moduleTag: tavernModuleTag.trim() || undefined,
+      limit: 100,
+    },
+    selectedTavernIds.length > 0
+  );
   const classes = useMemo(() => {
     const seen = new Set<string>();
+    const homebrewClasses: ArchetypeSummary[] = tavernClassEntries.map((entry) => ({
+      ...(entry.data as unknown as ArchetypeSummary),
+      id: entry.id,
+      ruleset: "HOMEBREW",
+    }));
     return [...srdClasses, ...homebrewClasses].filter((item) => {
       if (seen.has(item.id)) return false;
       seen.add(item.id);
       return true;
     });
-  }, [srdClasses, homebrewClasses]);
+  }, [srdClasses, tavernClassEntries]);
 
   const { data: backgrounds = [], isLoading: loadingBackgrounds } =
     useReferenceBackgrounds(watchedRuleset);
@@ -417,11 +451,25 @@ export default function CharacterCreationWizardPage() {
     let active = true;
     Promise.all([
       fetchSubclasses(selectedClassId, watchedRuleset).catch(() => []),
-      fetchSubclasses(selectedClassId, "HOMEBREW").catch(() => []),
-    ]).then(([srdSubs, hbSubs]) => {
+      selectedTavernIds.length > 0
+        ? fetchTavernCatalog({
+            tavernIds: selectedTavernIds,
+            category: "subclasses",
+            moduleTag: tavernModuleTag.trim() || undefined,
+            limit: 100,
+          }).catch(() => [])
+        : Promise.resolve([]),
+    ]).then(([srdSubs, tavernSubEntries]) => {
       if (!active) return;
+      const hbSubs: Subclass[] = tavernSubEntries
+        .map((entry) => ({
+          ...(entry.data as unknown as Subclass),
+          id: entry.id,
+          ruleset: "HOMEBREW",
+        }))
+        .filter((s) => !s.archetypeId || s.archetypeId === selectedClassId);
       const seen = new Set<string>();
-      const merged = [...(srdSubs || []), ...(hbSubs || [])].filter((s) => {
+      const merged = [...(srdSubs || []), ...hbSubs].filter((s) => {
         if (seen.has(s.id)) return false;
         seen.add(s.id);
         return true;
@@ -434,7 +482,7 @@ export default function CharacterCreationWizardPage() {
     return () => {
       active = false;
     };
-  }, [selectedClassId, requiresLevelOneSubclass, watchedRuleset]);
+  }, [selectedClassId, requiresLevelOneSubclass, watchedRuleset, selectedTavernIds, tavernModuleTag]);
 
   // Load Origin Feats when ruleset is SRD_2024
   useEffect(() => {
@@ -446,11 +494,23 @@ export default function CharacterCreationWizardPage() {
     let active = true;
     Promise.all([
       fetchFeats({ ruleset: "SRD_2024", featTypes: ["ORIGIN"], limit: 100 }).catch(() => ({ items: [] })),
-      fetchFeats({ ruleset: "HOMEBREW", featTypes: ["ORIGIN"], limit: 100 }).catch(() => ({ items: [] })),
-    ]).then(([srdPage, hbPage]) => {
+      selectedTavernIds.length > 0
+        ? fetchTavernCatalog({
+            tavernIds: selectedTavernIds,
+            category: "feats",
+            moduleTag: tavernModuleTag.trim() || undefined,
+            limit: 100,
+          }).catch(() => [])
+        : Promise.resolve([]),
+    ]).then(([srdPage, tavernFeatEntries]) => {
       if (!active) return;
+      const hbFeats: Feat[] = tavernFeatEntries.map((entry) => ({
+        ...(entry.data as unknown as Feat),
+        id: entry.id,
+        ruleset: "HOMEBREW",
+      }));
       const seen = new Set<string>();
-      const merged = [...(srdPage?.items || []), ...(hbPage?.items || [])].filter(
+      const merged = [...(srdPage?.items || []), ...hbFeats].filter(
         (f) => {
           if (seen.has(f.id)) return false;
           seen.add(f.id);
@@ -462,7 +522,7 @@ export default function CharacterCreationWizardPage() {
     return () => {
       active = false;
     };
-  }, [watchedRuleset]);
+  }, [watchedRuleset, selectedTavernIds, tavernModuleTag]);
 
   const lastPreselectedBackgroundIdRef = useRef<string | null>(null);
 
@@ -1039,6 +1099,16 @@ export default function CharacterCreationWizardPage() {
         <div className="bg-slate-900/70 backdrop-blur-sm border border-amber-900/40 p-4 md:p-6 rounded-xl shadow-lg">
           <Stepper steps={WIZARD_STEPS} currentStep={currentStep} />
         </div>
+
+        {/* Tavern Homebrew Selector */}
+        <TavernSelector
+          compact
+          selectedTavernIds={selectedTavernIds}
+          onChange={setSelectedTavernIds}
+          moduleTag={tavernModuleTag}
+          onModuleTagChange={setTavernModuleTag}
+          label="Tabernas Homebrew (Opcional)"
+        />
 
         {/* Step Content */}
         <div className="relative w-full min-h-[460px]">

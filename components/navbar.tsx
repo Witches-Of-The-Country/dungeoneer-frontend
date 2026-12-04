@@ -21,6 +21,7 @@ import {
   Sparkles,
   ScrollText,
   Crown,
+  Beer,
 } from "lucide-react";
 import { ModeToggle } from "@/components/mode-toggle";
 import { useAuth } from "@/lib/hooks/use-auth";
@@ -92,6 +93,13 @@ export function Navbar() {
                 </Button>
               </Link>
 
+              <Link href="/taverns" prefetch={false}>
+                <Button variant="ghost" className="flex items-center gap-2">
+                  <Beer className="w-4 h-4 text-amber-400" />
+                  Tabernas
+                </Button>
+              </Link>
+
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
@@ -142,6 +150,15 @@ export function Navbar() {
                       className="w-full cursor-pointer flex items-center gap-2"
                     >
                       <UserIcon className="w-4 h-4 text-primary" /> Meu Perfil
+                    </Link>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem asChild>
+                    <Link
+                      href="/taverns"
+                      prefetch={false}
+                      className="w-full cursor-pointer flex items-center gap-2"
+                    >
+                      <Beer className="w-4 h-4 text-amber-400" /> Tabernas
                     </Link>
                   </DropdownMenuItem>
                   <DropdownMenuItem
@@ -242,6 +259,15 @@ export function Navbar() {
                       className="w-full cursor-pointer flex items-center gap-2"
                     >
                       <UserIcon className="w-4 h-4 text-primary" /> Meu Perfil
+                    </Link>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem asChild>
+                    <Link
+                      href="/taverns"
+                      prefetch={false}
+                      className="w-full cursor-pointer flex items-center gap-2"
+                    >
+                      <Beer className="w-4 h-4 text-amber-400" /> Tabernas
                     </Link>
                   </DropdownMenuItem>
                   <DropdownMenuItem

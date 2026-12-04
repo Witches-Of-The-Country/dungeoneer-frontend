@@ -1,10 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { Award, Loader2, Plus } from 'lucide-react';
+import { Award, Loader2 } from 'lucide-react';
 import { useInfiniteFeats, type Feat } from '@/lib/api/encyclopedia';
-import { useAuth } from '@/lib/hooks/use-auth';
-import { CreateHomebrewDialog } from '@/components/homebrew/create-homebrew-dialog';
 import { SearchBar } from '@/components/encyclopedia/search-bar';
 import { ReferenceCard } from '@/components/encyclopedia/reference-card';
 import { ReferenceCardSkeleton } from '@/components/encyclopedia/reference-card-skeleton';
@@ -16,7 +14,6 @@ const RULESETS = [
   { value: 'ALL', label: 'Todos os Conjuntos' },
   { value: 'SRD_2014', label: 'SRD 2014 (5.1)' },
   { value: 'SRD_2024', label: 'SRD 2024 (5.2)' },
-  { value: 'HOMEBREW', label: 'Homebrew' },
 ];
 
 const FEAT_TYPE_OPTIONS = [
@@ -36,10 +33,7 @@ const FEAT_TYPE_LABELS: Record<string, string> = {
 };
 
 export default function FeatsPage() {
-  const { isDM } = useAuth();
-  const [createOpen, setCreateOpen] = useState(false);
   const [selectedFeat, setSelectedFeat] = useState<Feat | null>(null);
-  const [editingFeat, setEditingFeat] = useState<Feat | null>(null);
   const [search, setSearch] = useState('');
   const [ruleset, setRuleset] = useState('ALL');
   const [selectedTypes, setSelectedTypes] = useState<string[]>([]);
@@ -84,36 +78,15 @@ export default function FeatsPage() {
             Talentos de Personagem
           </h2>
           <p className="text-sm text-muted-foreground mt-0.5">
-            Consulte talentos gerais, de origem, classe, subclasse e linhagem do SRD 2014, 2024 e Homebrew.
+            Consulte talentos gerais, de origem, classe, subclasse e linhagem do SRD 2014 e 2024.
           </p>
         </div>
-
-        {isDM && (
-          <Button
-            onClick={() => setCreateOpen(true)}
-            className="bg-amber-600 hover:bg-amber-500 text-zinc-950 font-bold shadow-sm font-serif tracking-wide flex items-center gap-2 self-start sm:self-auto"
-            data-testid="create-homebrew-button"
-          >
-            <Plus className="w-4 h-4" />
-            Criar novo
-          </Button>
-        )}
       </div>
 
-      <CreateHomebrewDialog
-        open={createOpen || !!editingFeat}
-        category="feats"
-        editEntity={editingFeat}
-        onClose={() => {
-          setCreateOpen(false);
-          setEditingFeat(null);
-        }}
-      />
       <FeatDetailModal
         feat={selectedFeat}
         open={!!selectedFeat}
         onClose={() => setSelectedFeat(null)}
-        onEdit={(f) => setEditingFeat(f)}
       />
 
       <div className="space-y-3 bg-card/60 p-4 rounded-xl border border-border/60">

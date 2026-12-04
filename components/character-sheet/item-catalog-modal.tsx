@@ -15,6 +15,8 @@ import {
   useManageInventory,
 } from '@/lib/api/characters';
 import { fetchItems, Item } from '@/lib/api/encyclopedia';
+import { fetchTavernCatalog } from '@/lib/api/taverns';
+import { TavernSelector } from '@/components/taverns/tavern-selector';
 import {
   Search,
   ShoppingBag,
@@ -113,6 +115,8 @@ export function ItemCatalogModal({ character, open, onClose }: ItemCatalogModalP
   const [selectedItem, setSelectedItem] = useState<Item | null>(null);
   const [quantity, setQuantity] = useState(1);
   const [purchaseMode, setPurchaseMode] = useState<'FREE' | 'BUY'>('FREE');
+  const [selectedTavernIds, setSelectedTavernIds] = useState<string[]>([]);
+  const [tavernModuleTag, setTavernModuleTag] = useState('');
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -123,27 +127,38 @@ export function ItemCatalogModal({ character, open, onClose }: ItemCatalogModalP
 
   const trimmedSearch = debouncedSearch.trim();
   const { data: items = [], isLoading: loading, isError: catalogError } = useQuery<Item[]>({
-    queryKey: ['item-catalog', character.ruleset ?? 'ALL', trimmedSearch],
+    queryKey: ['item-catalog', character.ruleset ?? 'ALL', trimmedSearch, selectedTavernIds, tavernModuleTag],
     queryFn: async () => {
       const paramsRuleset: Record<string, string | number> = { limit: 100 };
       if (character.ruleset) paramsRuleset.ruleset = character.ruleset;
       if (trimmedSearch) paramsRuleset.q = trimmedSearch;
 
-      const paramsHomebrew: Record<string, string | number> = { ruleset: 'HOMEBREW', limit: 100 };
-      if (trimmedSearch) paramsHomebrew.q = trimmedSearch;
-
       const paramsAll: Record<string, string | number> = { limit: 100 };
       if (trimmedSearch) paramsAll.q = trimmedSearch;
 
-      const [rulesetPage, hbPage, allPage] = await Promise.all([
+      const [rulesetPage, tavernEntries, allPage] = await Promise.all([
         fetchItems(paramsRuleset).catch(() => ({ items: [] })),
-        fetchItems(paramsHomebrew).catch(() => ({ items: [] })),
+        selectedTavernIds.length > 0
+          ? fetchTavernCatalog({
+              tavernIds: selectedTavernIds,
+              category: 'items',
+              moduleTag: tavernModuleTag.trim() || undefined,
+              q: trimmedSearch || undefined,
+              limit: 100,
+            }).catch(() => [])
+          : Promise.resolve([]),
         fetchItems(paramsAll).catch(() => ({ items: [] })),
       ]);
 
+      const tavernItems: Item[] = tavernEntries.map((entry) => ({
+        ...(entry.data as unknown as Item),
+        id: entry.id,
+        ruleset: 'HOMEBREW',
+      }));
+
       const seen = new Set<string>();
       return [
-        ...(hbPage?.items || []),
+        ...tavernItems,
         ...(rulesetPage?.items || []),
         ...(allPage?.items || []),
       ].filter((it) => {
@@ -255,6 +270,15 @@ export function ItemCatalogModal({ character, open, onClose }: ItemCatalogModalP
               <p className="text-xs text-slate-400 mt-0.5">
                 Consulte itens do compêndio para adicionar diretamente ou comprar deduzindo moedas do personagem.
               </p>
+            </div>
+            <div className="w-full sm:w-auto">
+              <TavernSelector
+                compact
+                selectedTavernIds={selectedTavernIds}
+                onChange={setSelectedTavernIds}
+                moduleTag={tavernModuleTag}
+                onModuleTagChange={setTavernModuleTag}
+              />
             </div>
 
             {/* Character Currency Balance */}

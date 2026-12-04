@@ -1,10 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { Sparkles, Loader2, Plus, X } from 'lucide-react';
+import { Sparkles, Loader2, X } from 'lucide-react';
 import { useInfiniteSpells, parseSpellMechanics, type Spell } from '@/lib/api/encyclopedia';
-import { useAuth } from '@/lib/hooks/use-auth';
-import { CreateHomebrewDialog } from '@/components/homebrew/create-homebrew-dialog';
 import { SearchBar } from '@/components/encyclopedia/search-bar';
 import { ReferenceCard } from '@/components/encyclopedia/reference-card';
 import { ReferenceCardSkeleton } from '@/components/encyclopedia/reference-card-skeleton';
@@ -40,14 +38,10 @@ const RULESETS = [
   { value: 'ALL', label: 'Todos os Conjuntos' },
   { value: 'SRD_2014', label: 'SRD 2014 (5.1)' },
   { value: 'SRD_2024', label: 'SRD 2024 (5.2)' },
-  { value: 'HOMEBREW', label: 'Homebrew' },
 ];
 
 export default function SpellsPage() {
-  const { isDM } = useAuth();
-  const [createOpen, setCreateOpen] = useState(false);
   const [selectedSpell, setSelectedSpell] = useState<Spell | null>(null);
-  const [editingSpell, setEditingSpell] = useState<Spell | null>(null);
   const [search, setSearch] = useState('');
   const [selectedLevels, setSelectedLevels] = useState<number[]>([]);
   const [selectedSchools, setSelectedSchools] = useState<string[]>([]);
@@ -108,36 +102,15 @@ export default function SpellsPage() {
             Grimório de Magias
           </h2>
           <p className="text-sm text-muted-foreground mt-0.5">
-            Consulte truques e magias do 1º ao 9º círculo dos compêndios SRD 2014, 2024 e Homebrew.
+            Consulte truques e magias do 1º ao 9º círculo dos compêndios oficiais SRD 2014 e 2024.
           </p>
         </div>
-
-        {isDM && (
-          <Button
-            onClick={() => setCreateOpen(true)}
-            className="bg-amber-600 hover:bg-amber-500 text-zinc-950 font-bold shadow-sm font-serif tracking-wide flex items-center gap-2 self-start sm:self-auto"
-            data-testid="create-homebrew-button"
-          >
-            <Plus className="w-4 h-4" />
-            Criar novo
-          </Button>
-        )}
       </div>
 
-      <CreateHomebrewDialog
-        open={createOpen || !!editingSpell}
-        category="spells"
-        editEntity={editingSpell}
-        onClose={() => {
-          setCreateOpen(false);
-          setEditingSpell(null);
-        }}
-      />
       <SpellDetailModal
         spell={selectedSpell}
         open={!!selectedSpell}
         onClose={() => setSelectedSpell(null)}
-        onEdit={(sp) => setEditingSpell(sp)}
       />
 
       {/* Filter and Search Bar */}

@@ -40,8 +40,16 @@ export default function EncyclopediaLayout({
             </div>
           </div>
 
-          <div className="text-xs text-muted-foreground hidden md:block">
-            SRD 5.1 &amp; SRD 5.2 sob licença <span className="font-medium text-foreground">CC-BY 4.0</span>
+          <div className="text-xs text-muted-foreground hidden md:flex items-center gap-3">
+            <span>
+              Conteúdo oficial SRD 5.1 &amp; SRD 5.2 (<span className="font-medium text-foreground">CC-BY 4.0</span>)
+            </span>
+            <Link
+              href="/taverns"
+              className="text-amber-400 hover:text-amber-300 font-medium underline underline-offset-4"
+            >
+              Ir para Tabernas (Homebrew)
+            </Link>
           </div>
         </div>
 

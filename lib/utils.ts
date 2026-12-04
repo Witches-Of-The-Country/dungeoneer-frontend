@@ -16,3 +16,15 @@ export function formatSpeed(speedInFeet?: number | null): string {
     : String(meters).replace(".", ",")
   return `${metersStr}m (${feet} pés)`
 }
+
+export function formatMetersToFeet(meters?: number | string | null): string {
+  if (meters === undefined || meters === null || meters === "") return ""
+  const num =
+    typeof meters === "number"
+      ? meters
+      : parseFloat(String(meters).replace(",", ".").replace(/[^\d.]/g, ""))
+  if (!Number.isFinite(num) || num < 0) return ""
+  const feet = Math.round(num / 0.3)
+  const metersStr = Number.isInteger(num) ? String(num) : String(num).replace(".", ",")
+  return `${metersStr} m (${feet} pés)`
+}

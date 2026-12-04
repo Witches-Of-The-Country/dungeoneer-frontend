@@ -7,6 +7,7 @@ import {
   DamageRollItem,
   useUpdateCharacter,
   useUseFeat,
+  useUseItemAction,
 } from '@/lib/api/characters';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -28,12 +29,18 @@ interface ActionsTabProps {
 export function ActionsTab({ character }: ActionsTabProps) {
   const updateCharacterMutation = useUpdateCharacter();
   const useFeatMutation = useUseFeat(character.id);
+  const useItemActionMutation = useUseItemAction(character.id);
 
   const baseActions = character.actions || [];
   const [customActions, setCustomActions] = useState<CharacterAction[]>([]);
   const [activeRoll, setActiveRoll] = useState<{
     title: string;
     attackBonus?: number | null;
+    attackRolls?: Array<{
+      label?: string | null;
+      diceFormula?: string | null;
+      attackBonus?: number | null;
+    }>;
     damageFormula?: string;
     damageRolls?: DamageRollItem[];
     versatileDice?: string | null;
@@ -266,7 +273,9 @@ export function ActionsTab({ character }: ActionsTabProps) {
 
             const healing = isHealingAction(act);
             const isRollable =
-              (effectiveAttackBonus !== null && effectiveAttackBonus !== undefined) || !!formula;
+              (effectiveAttackBonus !== null && effectiveAttackBonus !== undefined) ||
+              Boolean(act.attackRolls && act.attackRolls.length > 0) ||
+              !!formula;
             const maxCharges = act.maxCharges ?? act.maxUses;
             const currentCharges = act.usesRemaining ?? act.currentCharges;
             const isCustom = act.category === 'CUSTOM' || act.sourceType === 'CUSTOM';
@@ -344,21 +353,33 @@ export function ActionsTab({ character }: ActionsTabProps) {
                       </Badge>
                     ) : null}
 
-                    {act.id && act.category === 'FEAT' && maxCharges && (currentCharges ?? maxCharges) > 0 && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={useFeatMutation.isPending}
-                        className="h-7 text-xs px-2 border-slate-700 hover:border-amber-600 text-slate-300"
-                        onClick={() => {
-                          useFeatMutation.mutate(act.id!, {
-                            onSuccess: () => toast.success(`1 uso de ${act.name} consumido.`),
-                          });
-                        }}
-                      >
-                        Gastar
-                      </Button>
-                    )}
+                    {act.id &&
+                      (act.category === 'FEAT' || act.category === 'ITEM_ACTION') &&
+                      maxCharges &&
+                      (currentCharges ?? maxCharges) > 0 && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={useFeatMutation.isPending || useItemActionMutation.isPending}
+                          className="h-7 text-xs px-2 border-slate-700 hover:border-amber-600 text-slate-300"
+                          onClick={() => {
+                            if (act.category === 'ITEM_ACTION') {
+                              useItemActionMutation.mutate(
+                                { itemId: act.id!, actionName: act.name },
+                                {
+                                  onSuccess: () => toast.success(`1 uso de ${act.name} consumido.`),
+                                }
+                              );
+                            } else {
+                              useFeatMutation.mutate(act.id!, {
+                                onSuccess: () => toast.success(`1 uso de ${act.name} consumido.`),
+                              });
+                            }
+                          }}
+                        >
+                          Gastar
+                        </Button>
+                      )}
 
                     {isRollable && (
                       healing ? (
@@ -370,6 +391,7 @@ export function ActionsTab({ character }: ActionsTabProps) {
                             setActiveRoll({
                               title: act.name,
                               attackBonus: effectiveAttackBonus,
+                              attackRolls: act.attackRolls,
                               damageFormula: formula,
                               damageRolls: act.damageRolls,
                               versatileDice: act.versatileDice,
@@ -391,6 +413,7 @@ export function ActionsTab({ character }: ActionsTabProps) {
                             setActiveRoll({
                               title: act.name,
                               attackBonus: effectiveAttackBonus,
+                              attackRolls: act.attackRolls,
                               damageFormula: formula,
                               damageRolls: act.damageRolls,
                               versatileDice: act.versatileDice,
@@ -417,6 +440,27 @@ export function ActionsTab({ character }: ActionsTabProps) {
                       <span className="font-mono font-bold text-foreground">
                         {effectiveAttackBonus >= 0 ? `+${effectiveAttackBonus}` : effectiveAttackBonus}
                       </span>
+                    </div>
+                  )}
+
+                  {act.range && (
+                    <div className="flex justify-between">
+                      <span className="text-slate-400">Alcance:</span>
+                      <span className="font-mono text-amber-200">{act.range}</span>
+                    </div>
+                  )}
+
+                  {act.statusEffects && act.statusEffects.length > 0 && (
+                    <div className="flex flex-wrap gap-1 pt-0.5">
+                      {act.statusEffects.map((se, sIdx) => (
+                        <Badge
+                          key={sIdx}
+                          variant="outline"
+                          className="text-[10px] border-purple-500/40 text-purple-300 bg-purple-950/20"
+                        >
+                          {se.statusEffectName || se.statusEffectId}
+                        </Badge>
+                      ))}
                     </div>
                   )}
 
@@ -741,6 +785,7 @@ export function ActionsTab({ character }: ActionsTabProps) {
           onClose={() => setActiveRoll(null)}
           title={activeRoll.title}
           attackBonus={activeRoll.attackBonus}
+          attackRolls={activeRoll.attackRolls}
           damageFormula={activeRoll.damageFormula}
           damageRolls={activeRoll.damageRolls}
           versatileDice={activeRoll.versatileDice}
@@ -752,6 +797,15 @@ export function ActionsTab({ character }: ActionsTabProps) {
                   useFeatMutation.mutate(activeRoll.actionId!, {
                     onSuccess: () => toast.success(`1 uso de ${activeRoll.title} consumido.`),
                   });
+                }
+              : activeRoll.actionId && activeRoll.category === 'ITEM_ACTION'
+              ? () => {
+                  useItemActionMutation.mutate(
+                    { itemId: activeRoll.actionId!, actionName: activeRoll.title },
+                    {
+                      onSuccess: () => toast.success(`1 uso de ${activeRoll.title} consumido.`),
+                    }
+                  );
                 }
               : undefined
           }

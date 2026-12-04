@@ -60,6 +60,11 @@ interface DiceRollerModalProps {
   checkModifier?: number;
   checkBreakdown?: string;
   attackBonus?: number | null;
+  attackRolls?: Array<{
+    label?: string | null;
+    diceFormula?: string | null;
+    attackBonus?: number | null;
+  }>;
   saveAbility?: string | null;
   saveDc?: number | null;
   saveEffect?: string | null;
@@ -95,6 +100,7 @@ export function DiceRollerModal({
   checkModifier = 0,
   checkBreakdown,
   attackBonus,
+  attackRolls,
   saveAbility,
   saveDc,
   saveEffect,
@@ -116,6 +122,9 @@ export function DiceRollerModal({
     title.toLowerCase().includes('reckless');
 
   const [d20Rolls, setD20Rolls] = useState<number[] | null>(null);
+  const [multiAttackResults, setMultiAttackResults] = useState<
+    Array<{ label: string; diceFormula: string; bonus: number; rolls: number[]; kept: number; total: number }>
+  >([]);
   const [saveD20Roll, setSaveD20Roll] = useState<number | null>(null);
 
   const [damageResult, setDamageResult] = useState<number | null>(null);
@@ -139,6 +148,7 @@ export function DiceRollerModal({
   useEffect(() => {
     if (isOpen) {
       setD20Rolls(null);
+      setMultiAttackResults([]);
       setSaveD20Roll(null);
       setDamageResult(null);
       setDamageBreakdown(null);
@@ -197,6 +207,37 @@ export function DiceRollerModal({
 
   const rollAttack = () => {
     consumeChargeOnce();
+    if (attackRolls && attackRolls.length > 0) {
+      const results = attackRolls.map((ar, idx) => {
+        const formula = (ar.diceFormula || '1d20').toLowerCase();
+        const bonus = ar.attackBonus ?? attackBonus ?? 0;
+        if (formula.includes('2d20kh1') || formula.includes('2d20kl1')) {
+          const d1 = Math.floor(Math.random() * 20) + 1;
+          const d2 = Math.floor(Math.random() * 20) + 1;
+          const kept = formula.includes('2d20kl1') ? Math.min(d1, d2) : Math.max(d1, d2);
+          return {
+            label: ar.label || `Ataque ${idx + 1}`,
+            diceFormula: ar.diceFormula || '1d20',
+            bonus,
+            rolls: [d1, d2],
+            kept,
+            total: kept + bonus,
+          };
+        }
+        const d = Math.floor(Math.random() * 20) + 1;
+        return {
+          label: ar.label || `Ataque ${idx + 1}`,
+          diceFormula: ar.diceFormula || '1d20',
+          bonus,
+          rolls: [d],
+          kept: d,
+          total: d + bonus,
+        };
+      });
+      setMultiAttackResults(results);
+      setD20Rolls(results[0]?.rolls ?? null);
+      return;
+    }
     if (isAdvantage) {
       const d1 = Math.floor(Math.random() * 20) + 1;
       const d2 = Math.floor(Math.random() * 20) + 1;
@@ -357,7 +398,9 @@ export function DiceRollerModal({
   const totalAttack = chosenD20 !== null ? chosenD20 + (attackBonus || 0) : null;
   const isCritical = chosenD20 === 20;
 
-  const hasAttackSection = attackBonus !== null && attackBonus !== undefined;
+  const hasAttackSection =
+    (attackBonus !== null && attackBonus !== undefined) ||
+    Boolean(attackRolls && attackRolls.length > 0);
   const hasSaveSection = !!saveAbility;
   const hasDamageSection =
     !isHealing &&
@@ -506,37 +549,63 @@ export function DiceRollerModal({
             <>
           {/* 1. Attack Roll Section */}
           {hasAttackSection && (
-            <div className="p-4 rounded-xl border border-primary/20 bg-background/50 flex items-center justify-between">
-              <div>
-                <span className="text-xs text-muted-foreground">
-                  {isAdvantage ? 'Ataque com Vantagem (2d20kh1' : 'Teste de Ataque (d20'}
-                  {attackBonus ? ` ${attackBonus >= 0 ? `+ ${attackBonus}` : `- ${Math.abs(attackBonus)}`}` : ''}):
-                </span>
-                <div className="flex items-baseline gap-2">
-                  <span
-                    className={`text-3xl font-extrabold font-mono ${
-                      isCritical ? 'text-amber-400 animate-pulse' : 'text-primary'
-                    }`}
-                  >
-                    {totalAttack !== null ? totalAttack : '-'}
+            <div className="p-4 rounded-xl border border-primary/20 bg-background/50 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <div>
+                  <span className="text-xs text-muted-foreground">
+                    {attackRolls && attackRolls.length > 1
+                      ? `${attackRolls.length} Rolagens de Ataque`
+                      : isAdvantage
+                      ? `Ataque com Vantagem (2d20kh1${attackBonus ? ` ${attackBonus >= 0 ? `+ ${attackBonus}` : `- ${Math.abs(attackBonus)}`}` : ''}):`
+                      : `Teste de Ataque (d20${attackBonus ? ` ${attackBonus >= 0 ? `+ ${attackBonus}` : `- ${Math.abs(attackBonus)}`}` : ''}):`}
                   </span>
-                  {d20Rolls !== null && (
-                    <span className="text-xs text-muted-foreground font-mono">
-                      {isAdvantage && d20Rolls.length === 2
-                        ? `(dados: ${d20Rolls[0]}, ${d20Rolls[1]} → maior: ${chosenD20})`
-                        : `(dado: ${chosenD20})`}
-                      {isCritical ? ' CRÍTICO!' : ''}
-                    </span>
+                  {(!attackRolls || attackRolls.length <= 1) && (
+                    <div className="flex items-baseline gap-2">
+                      <span
+                        className={`text-3xl font-extrabold font-mono ${
+                          isCritical ? 'text-amber-400 animate-pulse' : 'text-primary'
+                        }`}
+                      >
+                        {totalAttack !== null ? totalAttack : '-'}
+                      </span>
+                      {d20Rolls !== null && (
+                        <span className="text-xs text-muted-foreground font-mono">
+                          {isAdvantage && d20Rolls.length === 2
+                            ? `(dados: ${d20Rolls[0]}, ${d20Rolls[1]} → maior: ${chosenD20})`
+                            : `(dado: ${chosenD20})`}
+                          {isCritical ? ' CRÍTICO!' : ''}
+                        </span>
+                      )}
+                    </div>
                   )}
                 </div>
+                <Button
+                  size="sm"
+                  onClick={rollAttack}
+                  className="bg-primary/20 hover:bg-primary/30 border border-primary/40 text-foreground font-semibold"
+                >
+                  {isAdvantage ? 'Rolar c/ Vantagem' : 'Rolar Ataque'}
+                </Button>
               </div>
-              <Button
-                size="sm"
-                onClick={rollAttack}
-                className="bg-primary/20 hover:bg-primary/30 border border-primary/40 text-foreground font-semibold"
-              >
-                {isAdvantage ? 'Rolar c/ Vantagem' : 'Rolar Ataque'}
-              </Button>
+
+              {attackRolls && attackRolls.length > 1 && multiAttackResults.length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 border-t border-primary/15">
+                  {multiAttackResults.map((res, rIdx) => (
+                    <div
+                      key={rIdx}
+                      className="flex items-center justify-between rounded bg-black/30 px-2.5 py-1.5 text-xs border border-border/30"
+                    >
+                      <span className="text-slate-300 font-medium">{res.label}</span>
+                      <span className="font-mono font-bold text-primary">
+                        {res.total}{' '}
+                        <span className="text-[10px] text-muted-foreground font-normal">
+                          ({res.rolls.join(', ')} {res.bonus >= 0 ? `+${res.bonus}` : res.bonus})
+                        </span>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 

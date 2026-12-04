@@ -18,6 +18,8 @@ import {
   type DamageRollItem,
 } from '@/lib/api/characters';
 import { useInfiniteSpells, type Spell } from '@/lib/api/encyclopedia';
+import { useTavernCatalog } from '@/lib/api/taverns';
+import { TavernSelector } from '@/components/taverns/tavern-selector';
 import { Button } from '@/components/ui/button';
 import { Accordion } from '@/components/ui/accordion';
 import { SpellDetailModal } from '@/components/encyclopedia/spell-detail-modal';
@@ -95,6 +97,8 @@ export function SpellsTab({
   const [debouncedCatalogSearch, setDebouncedCatalogSearch] = useState('');
   const [newSourceType, setNewSourceType] = useState('CLASS');
   const [newCastingMode, setNewCastingMode] = useState('PREPARED');
+  const [selectedTavernIds, setSelectedTavernIds] = useState<string[]>([]);
+  const [tavernModuleTag, setTavernModuleTag] = useState('');
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedCatalogSearch(catalogSearch), 300);
@@ -108,10 +112,31 @@ export function SpellsTab({
     },
     { enabled: addModalOpen }
   );
-  const catalogSpells = useMemo(
-    () => catalogPages?.pages.flatMap((p) => p.items ?? []) ?? [],
-    [catalogPages]
+  const { data: tavernSpellEntries = [] } = useTavernCatalog(
+    {
+      tavernIds: selectedTavernIds,
+      category: 'spells',
+      moduleTag: tavernModuleTag.trim() || undefined,
+      q: debouncedCatalogSearch || undefined,
+      limit: 100,
+    },
+    addModalOpen && selectedTavernIds.length > 0
   );
+
+  const catalogSpells = useMemo(() => {
+    const srdSpells = catalogPages?.pages.flatMap((p) => p.items ?? []) ?? [];
+    const tavernSpells: Spell[] = tavernSpellEntries.map((entry) => ({
+      ...(entry.data as unknown as Spell),
+      id: entry.id,
+      ruleset: 'HOMEBREW',
+    }));
+    const seen = new Set<string>();
+    return [...tavernSpells, ...srdSpells].filter((s) => {
+      if (!s?.id || seen.has(s.id)) return false;
+      seen.add(s.id);
+      return true;
+    });
+  }, [catalogPages, tavernSpellEntries]);
 
   const filteredSpells = useMemo(() => {
     return spells.filter((s) => {
@@ -776,6 +801,16 @@ export function SpellsTab({
                 <option value="ALWAYS_PREPARED">Sempre Preparada</option>
                 <option value="INNATE">Inata</option>
               </select>
+            </div>
+
+            <div className="mb-3">
+              <TavernSelector
+                compact
+                selectedTavernIds={selectedTavernIds}
+                onChange={setSelectedTavernIds}
+                moduleTag={tavernModuleTag}
+                onModuleTagChange={setTavernModuleTag}
+              />
             </div>
 
             <input

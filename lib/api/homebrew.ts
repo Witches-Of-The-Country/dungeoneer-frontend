@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from './client';
-import { Spell, SpellMechanics, Feat, Item, ArchetypeSummary, LineageSummary, Subclass } from './encyclopedia';
+import { SpellMechanics } from './encyclopedia';
+import { TavernHomebrewEntryResponse } from './taverns';
 
 export interface SpellStatusEffectPayload {
   statusEffectId: string;
@@ -85,11 +86,41 @@ export interface ItemDamageRollPayload {
   conditionNote?: string;
 }
 
+export interface ItemActionStatusEffectPayload {
+  statusEffectId?: string;
+  statusEffectName?: string;
+  triggerType?: string;
+  saveAbility?: string;
+  durationRounds?: number;
+  targetType?: 'TARGET' | 'SELF' | string;
+}
+
+export interface ItemAttackRollPayload {
+  label?: string;
+  diceFormula?: string;
+  attackBonus?: number;
+}
+
+export interface ItemGrantedActionPayload {
+  name: string;
+  actionType: 'ACTION' | 'BONUS_ACTION' | 'REACTION' | 'FREE' | string;
+  description?: string;
+  attackBonus?: number;
+  range?: string;
+  attackRolls?: ItemAttackRollPayload[];
+  damageRolls?: ItemDamageRollPayload[];
+  maxCharges?: number;
+  rechargeOn?: 'SHORT_REST' | 'LONG_REST' | 'NONE' | string;
+  statusEffects?: ItemActionStatusEffectPayload[];
+}
+
 export interface ItemMechanicalPropertiesPayload {
   damageRolls?: ItemDamageRollPayload[];
   weaponProperties?: string[];
   versatileDice?: string;
   magicBonus?: number;
+  range?: string;
+  actions?: ItemGrantedActionPayload[];
   armorCategory?: 'LIGHT' | 'MEDIUM' | 'HEAVY' | 'ROBE' | 'SHIELD' | string;
   baseAc?: number;
   stealthDisadvantage?: boolean;
@@ -153,212 +184,122 @@ export interface CreateHomebrewLineagePayload {
   inlineFeats?: HomebrewProgressionFeatPayload[];
 }
 
-export async function createHomebrewSpell(payload: CreateHomebrewSpellPayload): Promise<Spell> {
-  return apiFetch<Spell>('/api/reference/spells', {
+export interface CreateHomebrewStatusEffectPayload {
+  name: string;
+  nameEn?: string;
+  category: 'CONDITION' | 'BUFF' | 'DEBUFF' | string;
+  description: string;
+  mechanicalModifiers?: Record<string, unknown>;
+  iconKey?: string;
+}
+
+export interface TavernHomebrewMutationArgs<TPayload> {
+  tavernId: string;
+  moduleTag?: string;
+  data: TPayload;
+}
+
+export interface TavernHomebrewUpdateArgs<TPayload> extends TavernHomebrewMutationArgs<TPayload> {
+  id: string;
+}
+
+function buildTavernHomebrewUrl(tavernId: string, category: string, id?: string, moduleTag?: string): string {
+  const base = id
+    ? `/api/taverns/${tavernId}/homebrew/${category}/${id}`
+    : `/api/taverns/${tavernId}/homebrew/${category}`;
+  const trimmedTag = moduleTag?.trim();
+  if (!trimmedTag) return base;
+  return `${base}?moduleTag=${encodeURIComponent(trimmedTag)}`;
+}
+
+async function createTavernHomebrew<TPayload>(
+  category: string,
+  { tavernId, moduleTag, data }: TavernHomebrewMutationArgs<TPayload>
+): Promise<TavernHomebrewEntryResponse> {
+  return apiFetch<TavernHomebrewEntryResponse>(buildTavernHomebrewUrl(tavernId, category, undefined, moduleTag), {
     method: 'POST',
-    body: JSON.stringify(payload),
+    body: JSON.stringify(data),
   });
 }
 
-export async function createHomebrewFeat(payload: CreateHomebrewFeatPayload): Promise<Feat> {
-  return apiFetch<Feat>('/api/reference/feats', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
-}
-
-export async function createHomebrewItem(payload: CreateHomebrewItemPayload): Promise<Item> {
-  return apiFetch<Item>('/api/reference/items', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
-}
-
-export async function createHomebrewClass(payload: CreateHomebrewClassPayload): Promise<ArchetypeSummary> {
-  return apiFetch<ArchetypeSummary>('/api/reference/classes', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
-}
-
-export async function createHomebrewSubclass(payload: CreateHomebrewSubclassPayload): Promise<Subclass> {
-  return apiFetch<Subclass>('/api/reference/subclasses', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
-}
-
-export async function createHomebrewLineage(payload: CreateHomebrewLineagePayload): Promise<LineageSummary> {
-  return apiFetch<LineageSummary>('/api/reference/lineages', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
-}
-
-export async function updateHomebrewSpell({ id, data }: { id: string; data: CreateHomebrewSpellPayload }): Promise<Spell> {
-  return apiFetch<Spell>(`/api/reference/spells/${id}`, {
+async function updateTavernHomebrew<TPayload>(
+  category: string,
+  { tavernId, id, moduleTag, data }: TavernHomebrewUpdateArgs<TPayload>
+): Promise<TavernHomebrewEntryResponse> {
+  return apiFetch<TavernHomebrewEntryResponse>(buildTavernHomebrewUrl(tavernId, category, id, moduleTag), {
     method: 'PUT',
     body: JSON.stringify(data),
   });
 }
 
-export async function updateHomebrewFeat({ id, data }: { id: string; data: CreateHomebrewFeatPayload }): Promise<Feat> {
-  return apiFetch<Feat>(`/api/reference/feats/${id}`, {
-    method: 'PUT',
-    body: JSON.stringify(data),
-  });
-}
+export const createHomebrewSpell = (args: TavernHomebrewMutationArgs<CreateHomebrewSpellPayload>) =>
+  createTavernHomebrew('spells', args);
 
-export async function updateHomebrewItem({ id, data }: { id: string; data: CreateHomebrewItemPayload }): Promise<Item> {
-  return apiFetch<Item>(`/api/reference/items/${id}`, {
-    method: 'PUT',
-    body: JSON.stringify(data),
-  });
-}
+export const createHomebrewFeat = (args: TavernHomebrewMutationArgs<CreateHomebrewFeatPayload>) =>
+  createTavernHomebrew('feats', args);
 
-export async function updateHomebrewClass({ id, data }: { id: string; data: CreateHomebrewClassPayload }): Promise<ArchetypeSummary> {
-  return apiFetch<ArchetypeSummary>(`/api/reference/classes/${id}`, {
-    method: 'PUT',
-    body: JSON.stringify(data),
-  });
-}
+export const createHomebrewItem = (args: TavernHomebrewMutationArgs<CreateHomebrewItemPayload>) =>
+  createTavernHomebrew('items', args);
 
-export async function updateHomebrewSubclass({ id, data }: { id: string; data: CreateHomebrewSubclassPayload }): Promise<Subclass> {
-  return apiFetch<Subclass>(`/api/reference/subclasses/${id}`, {
-    method: 'PUT',
-    body: JSON.stringify(data),
-  });
-}
+export const createHomebrewClass = (args: TavernHomebrewMutationArgs<CreateHomebrewClassPayload>) =>
+  createTavernHomebrew('archetypes', args);
 
-export async function updateHomebrewLineage({ id, data }: { id: string; data: CreateHomebrewLineagePayload }): Promise<LineageSummary> {
-  return apiFetch<LineageSummary>(`/api/reference/lineages/${id}`, {
-    method: 'PUT',
-    body: JSON.stringify(data),
-  });
-}
+export const createHomebrewSubclass = (args: TavernHomebrewMutationArgs<CreateHomebrewSubclassPayload>) =>
+  createTavernHomebrew('subclasses', args);
 
-export function useUpdateHomebrewSpell() {
+export const createHomebrewLineage = (args: TavernHomebrewMutationArgs<CreateHomebrewLineagePayload>) =>
+  createTavernHomebrew('lineages', args);
+
+export const createHomebrewStatusEffect = (args: TavernHomebrewMutationArgs<CreateHomebrewStatusEffectPayload>) =>
+  createTavernHomebrew('status-effects', args);
+
+export const updateHomebrewSpell = (args: TavernHomebrewUpdateArgs<CreateHomebrewSpellPayload>) =>
+  updateTavernHomebrew('spells', args);
+
+export const updateHomebrewFeat = (args: TavernHomebrewUpdateArgs<CreateHomebrewFeatPayload>) =>
+  updateTavernHomebrew('feats', args);
+
+export const updateHomebrewItem = (args: TavernHomebrewUpdateArgs<CreateHomebrewItemPayload>) =>
+  updateTavernHomebrew('items', args);
+
+export const updateHomebrewClass = (args: TavernHomebrewUpdateArgs<CreateHomebrewClassPayload>) =>
+  updateTavernHomebrew('archetypes', args);
+
+export const updateHomebrewSubclass = (args: TavernHomebrewUpdateArgs<CreateHomebrewSubclassPayload>) =>
+  updateTavernHomebrew('subclasses', args);
+
+export const updateHomebrewLineage = (args: TavernHomebrewUpdateArgs<CreateHomebrewLineagePayload>) =>
+  updateTavernHomebrew('lineages', args);
+
+export const updateHomebrewStatusEffect = (args: TavernHomebrewUpdateArgs<CreateHomebrewStatusEffectPayload>) =>
+  updateTavernHomebrew('status-effects', args);
+
+function useTavernHomebrewMutation<TArgs extends { tavernId: string }>(
+  mutationFn: (args: TArgs) => Promise<TavernHomebrewEntryResponse>
+) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: updateHomebrewSpell,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['encyclopedia', 'spells'] });
+    mutationFn,
+    onSuccess: (_entry, vars) => {
+      queryClient.invalidateQueries({ queryKey: ['taverns', 'homebrew', vars.tavernId] });
+      queryClient.invalidateQueries({ queryKey: ['taverns', 'pending', vars.tavernId] });
+      queryClient.invalidateQueries({ queryKey: ['taverns', 'catalog'] });
     },
   });
 }
 
-export function useUpdateHomebrewFeat() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: updateHomebrewFeat,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['encyclopedia', 'feats'] });
-    },
-  });
-}
+export const useUpdateHomebrewSpell = () => useTavernHomebrewMutation(updateHomebrewSpell);
+export const useUpdateHomebrewFeat = () => useTavernHomebrewMutation(updateHomebrewFeat);
+export const useUpdateHomebrewItem = () => useTavernHomebrewMutation(updateHomebrewItem);
+export const useUpdateHomebrewClass = () => useTavernHomebrewMutation(updateHomebrewClass);
+export const useUpdateHomebrewSubclass = () => useTavernHomebrewMutation(updateHomebrewSubclass);
+export const useUpdateHomebrewLineage = () => useTavernHomebrewMutation(updateHomebrewLineage);
+export const useUpdateHomebrewStatusEffect = () => useTavernHomebrewMutation(updateHomebrewStatusEffect);
 
-export function useUpdateHomebrewItem() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: updateHomebrewItem,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['encyclopedia', 'items'] });
-    },
-  });
-}
-
-export function useUpdateHomebrewClass() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: updateHomebrewClass,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['encyclopedia', 'classes'] });
-      queryClient.invalidateQueries({ queryKey: ['reference', 'classes'] });
-    },
-  });
-}
-
-export function useUpdateHomebrewSubclass() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: updateHomebrewSubclass,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['encyclopedia', 'subclasses'] });
-      queryClient.invalidateQueries({ queryKey: ['encyclopedia', 'classes'] });
-    },
-  });
-}
-
-export function useUpdateHomebrewLineage() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: updateHomebrewLineage,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['encyclopedia', 'lineages'] });
-      queryClient.invalidateQueries({ queryKey: ['reference', 'lineages'] });
-    },
-  });
-}
-
-export function useCreateHomebrewSpell() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: createHomebrewSpell,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['encyclopedia', 'spells'] });
-    },
-  });
-}
-
-export function useCreateHomebrewFeat() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: createHomebrewFeat,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['encyclopedia', 'feats'] });
-    },
-  });
-}
-
-export function useCreateHomebrewItem() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: createHomebrewItem,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['encyclopedia', 'items'] });
-    },
-  });
-}
-
-export function useCreateHomebrewClass() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: createHomebrewClass,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['encyclopedia', 'classes'] });
-      queryClient.invalidateQueries({ queryKey: ['reference', 'classes'] });
-    },
-  });
-}
-
-export function useCreateHomebrewSubclass() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: createHomebrewSubclass,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['encyclopedia', 'subclasses'] });
-      queryClient.invalidateQueries({ queryKey: ['encyclopedia', 'classes'] });
-    },
-  });
-}
-
-export function useCreateHomebrewLineage() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: createHomebrewLineage,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['encyclopedia', 'lineages'] });
-      queryClient.invalidateQueries({ queryKey: ['reference', 'lineages'] });
-    },
-  });
-}
+export const useCreateHomebrewSpell = () => useTavernHomebrewMutation(createHomebrewSpell);
+export const useCreateHomebrewFeat = () => useTavernHomebrewMutation(createHomebrewFeat);
+export const useCreateHomebrewItem = () => useTavernHomebrewMutation(createHomebrewItem);
+export const useCreateHomebrewClass = () => useTavernHomebrewMutation(createHomebrewClass);
+export const useCreateHomebrewSubclass = () => useTavernHomebrewMutation(createHomebrewSubclass);
+export const useCreateHomebrewLineage = () => useTavernHomebrewMutation(createHomebrewLineage);
+export const useCreateHomebrewStatusEffect = () => useTavernHomebrewMutation(createHomebrewStatusEffect);

@@ -2,6 +2,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import React from 'react';
 import SpellsPage from '@/app/encyclopedia/spells/page';
+import { CreateHomebrewDialog } from '@/components/homebrew/create-homebrew-dialog';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 const mockUseAuth = vi.fn();
@@ -40,6 +41,10 @@ vi.mock('@/lib/api/homebrew', () => ({
     mutateAsync: vi.fn(),
     isPending: false,
   }),
+  useCreateHomebrewStatusEffect: () => ({
+    mutateAsync: vi.fn(),
+    isPending: false,
+  }),
   useUpdateHomebrewSpell: () => ({
     mutateAsync: vi.fn(),
     isPending: false,
@@ -64,6 +69,14 @@ vi.mock('@/lib/api/homebrew', () => ({
     mutateAsync: vi.fn(),
     isPending: false,
   }),
+  useUpdateHomebrewStatusEffect: () => ({
+    mutateAsync: vi.fn(),
+    isPending: false,
+  }),
+}));
+
+vi.mock('@/lib/api/taverns', () => ({
+  fetchTavernHomebrew: vi.fn().mockResolvedValue([]),
 }));
 
 vi.mock('@/lib/api/characters', () => ({
@@ -167,7 +180,7 @@ describe('Homebrew UI & Role Gating Integration Tests', () => {
     vi.clearAllMocks();
   });
 
-  it('renders "Criar novo" button when user is a DUNGEON_MASTER', () => {
+  it('does not render "Criar novo" button on /encyclopedia/spells even for DUNGEON_MASTER', () => {
     mockUseAuth.mockReturnValue({
       isDM: true,
       user: { id: 'dm-user-1', roles: ['DUNGEON_MASTER'] },
@@ -176,9 +189,7 @@ describe('Homebrew UI & Role Gating Integration Tests', () => {
 
     renderWithQueryClient(<SpellsPage />);
 
-    const createBtn = screen.getByTestId('create-homebrew-button');
-    expect(createBtn).toBeDefined();
-    expect(createBtn.textContent).toContain('Criar novo');
+    expect(screen.queryByTestId('create-homebrew-button')).toBeNull();
   });
 
   it('hides "Criar novo" button when user is a regular player (not DM)', () => {
@@ -193,7 +204,7 @@ describe('Homebrew UI & Role Gating Integration Tests', () => {
     expect(screen.queryByTestId('create-homebrew-button')).toBeNull();
   });
 
-  it('opens CreateHomebrewDialog when DM clicks "Criar novo" and submits successfully', async () => {
+  it('opens CreateHomebrewDialog and submits spell successfully', async () => {
     mockUseAuth.mockReturnValue({
       isDM: true,
       user: { id: 'dm-user-1', roles: ['DUNGEON_MASTER'] },
@@ -201,10 +212,14 @@ describe('Homebrew UI & Role Gating Integration Tests', () => {
     });
     mockMutateAsync.mockResolvedValueOnce({ id: 'new-spell-id' });
 
-    renderWithQueryClient(<SpellsPage />);
-
-    const createBtn = screen.getByTestId('create-homebrew-button');
-    fireEvent.click(createBtn);
+    renderWithQueryClient(
+      <CreateHomebrewDialog
+        open={true}
+        tavernId="tavern-1"
+        category="spells"
+        onClose={vi.fn()}
+      />
+    );
 
     expect(screen.getByText('Criar Nova Magia Homebrew')).toBeDefined();
 
@@ -220,8 +235,11 @@ describe('Homebrew UI & Role Gating Integration Tests', () => {
     await waitFor(() => {
       expect(mockMutateAsync).toHaveBeenCalledWith(
         expect.objectContaining({
-          name: 'Nova Magia Arcana',
-          description: 'Descrição detalhada da magia.',
+          tavernId: 'tavern-1',
+          data: expect.objectContaining({
+            name: 'Nova Magia Arcana',
+            description: 'Descrição detalhada da magia.',
+          }),
         })
       );
     });
@@ -235,8 +253,14 @@ describe('Homebrew UI & Role Gating Integration Tests', () => {
     });
     mockItemMutateAsync.mockResolvedValueOnce({ id: 'new-item-id' });
 
-    renderWithQueryClient(<SpellsPage />);
-    fireEvent.click(screen.getByTestId('create-homebrew-button'));
+    renderWithQueryClient(
+      <CreateHomebrewDialog
+        open={true}
+        tavernId="tavern-1"
+        category="spells"
+        onClose={vi.fn()}
+      />
+    );
 
     fireEvent.click(screen.getByTestId('homebrew-tab-items'));
     expect(screen.getByText('Criar Novo Item Homebrew')).toBeInTheDocument();
@@ -260,10 +284,13 @@ describe('Homebrew UI & Role Gating Integration Tests', () => {
     await waitFor(() => {
       expect(mockItemMutateAsync).toHaveBeenCalledWith(
         expect.objectContaining({
-          name: 'Manto do Arquimago',
-          itemCategory: 'ARMOR',
-          mechanicalProperties: expect.objectContaining({
-            armorCategory: 'ROBE',
+          tavernId: 'tavern-1',
+          data: expect.objectContaining({
+            name: 'Manto do Arquimago',
+            itemCategory: 'ARMOR',
+            mechanicalProperties: expect.objectContaining({
+              armorCategory: 'ROBE',
+            }),
           }),
         })
       );
@@ -278,8 +305,14 @@ describe('Homebrew UI & Role Gating Integration Tests', () => {
     });
     mockItemMutateAsync.mockResolvedValueOnce({ id: 'flame-tongue-id' });
 
-    renderWithQueryClient(<SpellsPage />);
-    fireEvent.click(screen.getByTestId('create-homebrew-button'));
+    renderWithQueryClient(
+      <CreateHomebrewDialog
+        open={true}
+        tavernId="tavern-1"
+        category="spells"
+        onClose={vi.fn()}
+      />
+    );
     fireEvent.click(screen.getByTestId('homebrew-tab-items'));
 
     fireEvent.change(screen.getByPlaceholderText('Ex: Raio Purpúreo'), {
@@ -297,14 +330,17 @@ describe('Homebrew UI & Role Gating Integration Tests', () => {
     await waitFor(() => {
       expect(mockItemMutateAsync).toHaveBeenCalledWith(
         expect.objectContaining({
-          name: 'Flame Tongue',
-          itemCategory: 'WEAPON',
-          mechanicalProperties: expect.objectContaining({
-            damageRolls: expect.arrayContaining([
-              expect.objectContaining({
-                conditional: true,
-              }),
-            ]),
+          tavernId: 'tavern-1',
+          data: expect.objectContaining({
+            name: 'Flame Tongue',
+            itemCategory: 'WEAPON',
+            mechanicalProperties: expect.objectContaining({
+              damageRolls: expect.arrayContaining([
+                expect.objectContaining({
+                  conditional: true,
+                }),
+              ]),
+            }),
           }),
         })
       );
@@ -319,8 +355,14 @@ describe('Homebrew UI & Role Gating Integration Tests', () => {
     });
     mockFeatMutateAsync.mockResolvedValueOnce({ id: 'custom-feat-id' });
 
-    renderWithQueryClient(<SpellsPage />);
-    fireEvent.click(screen.getByTestId('create-homebrew-button'));
+    renderWithQueryClient(
+      <CreateHomebrewDialog
+        open={true}
+        tavernId="tavern-1"
+        category="spells"
+        onClose={vi.fn()}
+      />
+    );
     fireEvent.click(screen.getByTestId('homebrew-tab-feats'));
 
     fireEvent.change(screen.getByPlaceholderText('Ex: Raio Purpúreo'), {
@@ -340,16 +382,19 @@ describe('Homebrew UI & Role Gating Integration Tests', () => {
     await waitFor(() => {
       expect(mockFeatMutateAsync).toHaveBeenCalledWith(
         expect.objectContaining({
-          name: 'Mestre Guerreiro',
-          mechanicalEffects: expect.objectContaining({
-            abilityBonusChoice: expect.objectContaining({
-              chooseCount: 1,
-            }),
-            prerequisiteRules: expect.arrayContaining([
-              expect.objectContaining({
-                type: 'ABILITY_SCORE',
+          tavernId: 'tavern-1',
+          data: expect.objectContaining({
+            name: 'Mestre Guerreiro',
+            mechanicalEffects: expect.objectContaining({
+              abilityBonusChoice: expect.objectContaining({
+                chooseCount: 1,
               }),
-            ]),
+              prerequisiteRules: expect.arrayContaining([
+                expect.objectContaining({
+                  type: 'ABILITY_SCORE',
+                }),
+              ]),
+            }),
           }),
         })
       );
@@ -364,8 +409,14 @@ describe('Homebrew UI & Role Gating Integration Tests', () => {
     });
     mockFeatMutateAsync.mockResolvedValueOnce({ id: 'divine-feat-id' });
 
-    renderWithQueryClient(<SpellsPage />);
-    fireEvent.click(screen.getByTestId('create-homebrew-button'));
+    renderWithQueryClient(
+      <CreateHomebrewDialog
+        open={true}
+        tavernId="tavern-1"
+        category="spells"
+        onClose={vi.fn()}
+      />
+    );
     fireEvent.click(screen.getByTestId('homebrew-tab-feats'));
 
     fireEvent.change(screen.getByPlaceholderText('Ex: Raio Purpúreo'), {
@@ -399,12 +450,15 @@ describe('Homebrew UI & Role Gating Integration Tests', () => {
     await waitFor(() => {
       expect(mockFeatMutateAsync).toHaveBeenCalledWith(
         expect.objectContaining({
-          name: 'Fúria Divina',
-          mechanicalEffects: expect.objectContaining({
-            maxChargesType: 'ABILITY_MODIFIER',
-            chargeAbility: 'WISDOM',
-            shortRestRecoveryType: 'MODIFIER',
-            longRestRecoveryType: 'ALL',
+          tavernId: 'tavern-1',
+          data: expect.objectContaining({
+            name: 'Fúria Divina',
+            mechanicalEffects: expect.objectContaining({
+              maxChargesType: 'ABILITY_MODIFIER',
+              chargeAbility: 'WISDOM',
+              shortRestRecoveryType: 'MODIFIER',
+              longRestRecoveryType: 'ALL',
+            }),
           }),
         })
       );
@@ -419,8 +473,14 @@ describe('Homebrew UI & Role Gating Integration Tests', () => {
     });
     mockFeatMutateAsync.mockResolvedValueOnce({ id: 'fixed-feat-id' });
 
-    renderWithQueryClient(<SpellsPage />);
-    fireEvent.click(screen.getByTestId('create-homebrew-button'));
+    renderWithQueryClient(
+      <CreateHomebrewDialog
+        open={true}
+        tavernId="tavern-1"
+        category="spells"
+        onClose={vi.fn()}
+      />
+    );
     fireEvent.click(screen.getByTestId('homebrew-tab-feats'));
 
     fireEvent.change(screen.getByPlaceholderText('Ex: Raio Purpúreo'), {
@@ -451,13 +511,16 @@ describe('Homebrew UI & Role Gating Integration Tests', () => {
     await waitFor(() => {
       expect(mockFeatMutateAsync).toHaveBeenCalledWith(
         expect.objectContaining({
-          name: 'Lâmina Espiritual',
-          mechanicalEffects: expect.objectContaining({
-            maxChargesType: 'FIXED',
-            fixedMaxCharges: 3,
-            shortRestRecoveryType: 'FIXED',
-            shortRestRecoveryFixed: 1,
-            longRestRecoveryType: 'ALL',
+          tavernId: 'tavern-1',
+          data: expect.objectContaining({
+            name: 'Lâmina Espiritual',
+            mechanicalEffects: expect.objectContaining({
+              maxChargesType: 'FIXED',
+              fixedMaxCharges: 3,
+              shortRestRecoveryType: 'FIXED',
+              shortRestRecoveryFixed: 1,
+              longRestRecoveryType: 'ALL',
+            }),
           }),
         })
       );
@@ -472,8 +535,14 @@ describe('Homebrew UI & Role Gating Integration Tests', () => {
     });
     mockClassMutateAsync.mockResolvedValueOnce({ id: 'custom-class-id' });
 
-    renderWithQueryClient(<SpellsPage />);
-    fireEvent.click(screen.getByTestId('create-homebrew-button'));
+    renderWithQueryClient(
+      <CreateHomebrewDialog
+        open={true}
+        tavernId="tavern-1"
+        category="spells"
+        onClose={vi.fn()}
+      />
+    );
     fireEvent.click(screen.getByTestId('homebrew-tab-classes'));
 
     fireEvent.change(screen.getByPlaceholderText('Ex: Raio Purpúreo'), {
@@ -485,9 +554,12 @@ describe('Homebrew UI & Role Gating Integration Tests', () => {
     await waitFor(() => {
       expect(mockClassMutateAsync).toHaveBeenCalledWith(
         expect.objectContaining({
-          name: 'Artífice',
-          savingThrowProficiencies: expect.arrayContaining(['STRENGTH', 'CONSTITUTION']),
-          spellPreparationType: 'NONE',
+          tavernId: 'tavern-1',
+          data: expect.objectContaining({
+            name: 'Artífice',
+            savingThrowProficiencies: expect.arrayContaining(['STRENGTH', 'CONSTITUTION']),
+            spellPreparationType: 'NONE',
+          }),
         })
       );
     });
@@ -501,8 +573,14 @@ describe('Homebrew UI & Role Gating Integration Tests', () => {
     });
     mockMutateAsync.mockResolvedValueOnce({ id: 'new-spell-id' });
 
-    renderWithQueryClient(<SpellsPage />);
-    fireEvent.click(screen.getByTestId('create-homebrew-button'));
+    renderWithQueryClient(
+      <CreateHomebrewDialog
+        open={true}
+        tavernId="tavern-1"
+        category="spells"
+        onClose={vi.fn()}
+      />
+    );
 
     // Default level is 1: should show Upcast and hide Cantrip progression
     fireEvent.click(screen.getByText('Adicionar Dano'));
@@ -536,30 +614,33 @@ describe('Homebrew UI & Role Gating Integration Tests', () => {
     await waitFor(() => {
       expect(mockMutateAsync).toHaveBeenCalledWith(
         expect.objectContaining({
-          name: 'Explosão Ígnea',
-          mechanicalProperties: expect.objectContaining({
-            damageRolls: [
+          tavernId: 'tavern-1',
+          data: expect.objectContaining({
+            name: 'Explosão Ígnea',
+            mechanicalProperties: expect.objectContaining({
+              damageRolls: [
+                expect.objectContaining({
+                  diceCount: 1,
+                  diceType: 'D8',
+                  damageType: 'FORCE',
+                }),
+              ],
+              tempHpRolls: [
+                expect.objectContaining({
+                  diceCount: 1,
+                  diceType: 'D4',
+                  flatBonus: 4,
+                }),
+              ],
+            }),
+            statusEffects: [
               expect.objectContaining({
-                diceCount: 1,
-                diceType: 'D8',
-                damageType: 'FORCE',
-              }),
-            ],
-            tempHpRolls: [
-              expect.objectContaining({
-                diceCount: 1,
-                diceType: 'D4',
-                flatBonus: 4,
+                statusEffectId: 'se-prone',
+                triggerType: 'ON_FAILED_SAVE',
+                targetType: 'SELF',
               }),
             ],
           }),
-          statusEffects: [
-            expect.objectContaining({
-              statusEffectId: 'se-prone',
-              triggerType: 'ON_FAILED_SAVE',
-              targetType: 'SELF',
-            }),
-          ],
         })
       );
     });
@@ -583,5 +664,82 @@ describe('Homebrew UI & Role Gating Integration Tests', () => {
     expect(screen.getByText('Mecânicas da Magia')).toBeInTheDocument();
     expect(screen.getAllByText(/3d8 FORCE/i).length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText('Aumenta em 1d8 por nível.')).toBeInTheDocument();
+  });
+
+  it('submits a Weapon with numeric weight (kg), range in meters with feet conversion, and item-granted action', async () => {
+    mockUseAuth.mockReturnValue({
+      isDM: true,
+      user: { id: 'dm-user-1', roles: ['DUNGEON_MASTER'] },
+      token: 'jwt-token-dm',
+    });
+    mockItemMutateAsync.mockResolvedValueOnce({ id: 'weapon-range-action-id' });
+
+    renderWithQueryClient(
+      <CreateHomebrewDialog
+        open={true}
+        tavernId="tavern-1"
+        category="items"
+        onClose={vi.fn()}
+      />
+    );
+
+    fireEvent.change(screen.getByPlaceholderText('Ex: Raio Purpúreo'), {
+      target: { value: 'Arco Solar' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('Insira detalhes e mecânicas...'), {
+      target: { value: 'Arco radiante com disparo solar.' },
+    });
+    fireEvent.change(screen.getByTestId('item-weight-input'), {
+      target: { value: '1.5' },
+    });
+    fireEvent.change(screen.getByTestId('weapon-range-input'), {
+      target: { value: '18' },
+    });
+    expect(screen.getByTestId('weapon-range-feet-preview')).toHaveTextContent('18 m (60 pés)');
+
+    fireEvent.click(screen.getByTestId('add-weapon-action-btn'));
+    fireEvent.change(screen.getByTestId('weapon-action-name-0'), {
+      target: { value: 'Disparo Solar' },
+    });
+    fireEvent.change(screen.getByTestId('weapon-action-charges-0'), {
+      target: { value: '3' },
+    });
+    fireEvent.click(screen.getByTestId('add-weapon-action-attack-0'));
+    fireEvent.change(screen.getByTestId('weapon-action-attack-bonus-0-0'), {
+      target: { value: '7' },
+    });
+    fireEvent.click(screen.getByTestId('add-weapon-action-attack-0'));
+    fireEvent.change(screen.getByTestId('weapon-action-range-0'), {
+      target: { value: '36' },
+    });
+    expect(screen.getByTestId('weapon-action-range-feet-0')).toHaveTextContent('36 m (120 pés)');
+
+    fireEvent.click(screen.getByText('Salvar Homebrew'));
+
+    await waitFor(() => {
+      expect(mockItemMutateAsync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          tavernId: 'tavern-1',
+          data: expect.objectContaining({
+            name: 'Arco Solar',
+            weight: '1.5 kg',
+            mechanicalProperties: expect.objectContaining({
+              range: '18 m (60 pés)',
+              actions: expect.arrayContaining([
+                expect.objectContaining({
+                  name: 'Disparo Solar',
+                  maxCharges: 3,
+                  range: '36 m (120 pés)',
+                  attackRolls: expect.arrayContaining([
+                    expect.objectContaining({ label: 'Ataque 1', diceFormula: '1d20', attackBonus: 7 }),
+                    expect.objectContaining({ label: 'Ataque 2', diceFormula: '1d20' }),
+                  ]),
+                }),
+              ]),
+            }),
+          }),
+        })
+      );
+    });
   });
 });

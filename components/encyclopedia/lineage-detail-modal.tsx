@@ -10,21 +10,45 @@ import {
 } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Users, Footprints, Maximize2, Sparkles, Edit3 } from 'lucide-react';
+import { Users, Footprints, Maximize2, Sparkles, Edit3, Trash2, Check, X } from 'lucide-react';
 import { LineageSummary } from '@/lib/api/encyclopedia';
 import { formatSpeed } from '@/lib/utils';
+import { MODERATION_STATUS_LABELS, type ModerationStatus } from '@/lib/api/taverns';
 
 export interface LineageDetailModalProps {
   lineage: LineageSummary | null;
   open: boolean;
   onClose: () => void;
   onEdit?: (lineage: LineageSummary) => void;
+  onDelete?: (lineage: LineageSummary) => void;
+  canEdit?: boolean;
+  canDelete?: boolean;
+  moderationStatus?: ModerationStatus;
+  moduleTag?: string | null;
+  onApprove?: () => void;
+  onReject?: () => void;
+  isModerating?: boolean;
 }
 
-export function LineageDetailModal({ lineage, open, onClose, onEdit }: LineageDetailModalProps) {
+export function LineageDetailModal({
+  lineage,
+  open,
+  onClose,
+  onEdit,
+  onDelete,
+  canEdit,
+  canDelete,
+  moderationStatus,
+  moduleTag,
+  onApprove,
+  onReject,
+  isModerating,
+}: LineageDetailModalProps) {
   if (!lineage) return null;
 
   const isHomebrew = lineage.ruleset === 'HOMEBREW' || (lineage as any).source === 'HOMEBREW';
+  const showEdit = canEdit !== undefined ? canEdit && Boolean(onEdit) : isHomebrew && Boolean(onEdit);
+  const showDelete = Boolean(canDelete && onDelete);
 
   const bonuses = lineage.abilityBonuses || {};
   const bonusEntries = Object.entries(bonuses);
@@ -45,19 +69,60 @@ export function LineageDetailModal({ lineage, open, onClose, onEdit }: LineageDe
                 </DialogDescription>
               )}
             </div>
-            {isHomebrew && onEdit && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  onClose();
-                  onEdit(lineage);
-                }}
-                className="border-amber-600/40 text-amber-300 hover:bg-amber-950/40 text-xs shrink-0"
-              >
-                <Edit3 className="w-3.5 h-3.5 mr-1" />
-                Editar
-              </Button>
+            {(showEdit || showDelete || (moderationStatus === 'PENDING' && (onApprove || onReject))) && (
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {moderationStatus === 'PENDING' && onApprove && (
+                  <Button
+                    size="sm"
+                    disabled={isModerating}
+                    onClick={onApprove}
+                    className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs"
+                  >
+                    <Check className="w-3.5 h-3.5 mr-1" />
+                    Aprovar
+                  </Button>
+                )}
+                {moderationStatus === 'PENDING' && onReject && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={isModerating}
+                    onClick={onReject}
+                    className="border-red-600/40 text-red-300 hover:bg-red-950/40 text-xs"
+                  >
+                    <X className="w-3.5 h-3.5 mr-1" />
+                    Rejeitar
+                  </Button>
+                )}
+                {showEdit && onEdit && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      onClose();
+                      onEdit(lineage);
+                    }}
+                    className="border-amber-600/40 text-amber-300 hover:bg-amber-950/40 text-xs"
+                  >
+                    <Edit3 className="w-3.5 h-3.5 mr-1" />
+                    Editar
+                  </Button>
+                )}
+                {showDelete && onDelete && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      onClose();
+                      onDelete(lineage);
+                    }}
+                    className="border-red-600/40 text-red-300 hover:bg-red-950/40 text-xs"
+                  >
+                    <Trash2 className="w-3.5 h-3.5 mr-1" />
+                    Excluir
+                  </Button>
+                )}
+              </div>
             )}
           </div>
 
@@ -65,6 +130,16 @@ export function LineageDetailModal({ lineage, open, onClose, onEdit }: LineageDe
             <Badge className="bg-amber-500/15 text-amber-300 border border-amber-500/30 text-xs">
               {lineage.ruleset === 'SRD_2024' ? '5e 2024' : lineage.ruleset === 'SRD_2014' ? '5e 2014' : 'Homebrew'}
             </Badge>
+            {moderationStatus && (
+              <Badge variant="outline" className="border-amber-500/40 text-amber-300 text-xs">
+                {MODERATION_STATUS_LABELS[moderationStatus]}
+              </Badge>
+            )}
+            {moduleTag && (
+              <Badge variant="outline" className="border-sky-500/40 text-sky-300 text-xs">
+                {moduleTag}
+              </Badge>
+            )}
             <Badge variant="secondary" className="bg-slate-800 text-slate-300 text-xs">
               Tamanho: {lineage.size || 'Médio'}
             </Badge>

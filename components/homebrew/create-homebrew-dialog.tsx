@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { formatSpeed } from '@/lib/utils';
+import { formatSpeed, formatMetersToFeet } from '@/lib/utils';
 import { X, Sparkles, AlertCircle, Loader2, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -19,16 +19,19 @@ import {
   useCreateHomebrewClass,
   useCreateHomebrewSubclass,
   useCreateHomebrewLineage,
+  useCreateHomebrewStatusEffect,
   useUpdateHomebrewSpell,
   useUpdateHomebrewFeat,
   useUpdateHomebrewItem,
   useUpdateHomebrewClass,
   useUpdateHomebrewSubclass,
   useUpdateHomebrewLineage,
+  useUpdateHomebrewStatusEffect,
   HomebrewProgressionFeatPayload,
   ChargeType,
   ChargeRecoveryType,
 } from '@/lib/api/homebrew';
+import { fetchTavernHomebrew, type TavernRole, type ModerationStatus } from '@/lib/api/taverns';
 import { useReferenceClasses } from '@/lib/api/characters';
 import { fetchFeats, Feat, parseSpellMechanics } from '@/lib/api/encyclopedia';
 import { useStatusEffects } from '@/lib/api/grimoire';
@@ -39,13 +42,17 @@ export type HomebrewCategory =
   | 'items'
   | 'classes'
   | 'subclasses'
-  | 'lineages';
+  | 'lineages'
+  | 'status-effects';
 
 interface CreateHomebrewDialogProps {
   open: boolean;
+  tavernId: string;
   category: HomebrewCategory;
   onClose: () => void;
   editEntity?: any;
+  defaultModuleTag?: string;
+  userRole?: TavernRole | null;
 }
 
 const WEAPON_PROPERTIES = [
@@ -121,16 +128,53 @@ export interface PrerequisiteDraft {
   displayLabel: string;
 }
 
+export interface ItemActionStatusEffectDraft {
+  statusEffectId: string;
+  statusEffectName: string;
+  triggerType: string;
+  saveAbility: string;
+  durationRounds: number | '';
+  targetType: 'TARGET' | 'SELF';
+}
+
+export interface ItemAttackRollDraft {
+  label: string;
+  diceFormula: '1d20' | '2d20kh1' | '2d20kl1' | string;
+  attackBonus: number | '';
+}
+
+export interface ItemGrantedActionDraft {
+  name: string;
+  actionType: 'ACTION' | 'BONUS_ACTION' | 'REACTION' | 'FREE';
+  description: string;
+  attackBonus: number | '';
+  rangeMeters: string;
+  attackRolls: ItemAttackRollDraft[];
+  maxCharges: number | '';
+  rechargeOn: 'NONE' | 'SHORT_REST' | 'LONG_REST';
+  damageRolls: DamageRollDraft[];
+  statusEffects: ItemActionStatusEffectDraft[];
+}
+
 export function CreateHomebrewDialog({
   open,
+  tavernId,
   category,
   onClose,
   editEntity,
+  defaultModuleTag,
+  userRole,
 }: CreateHomebrewDialogProps) {
   const [activeCategory, setActiveCategory] = useState<HomebrewCategory>(category);
+  const [moduleTag, setModuleTag] = useState(defaultModuleTag ?? '');
+  const [statusEffectCategory, setStatusEffectCategory] = useState<'CONDITION' | 'BUFF' | 'DEBUFF'>('CONDITION');
 
   useEffect(() => {
     setActiveCategory(category);
+    setModuleTag(editEntity?.moduleTag || defaultModuleTag || '');
+    if (editEntity?.category && ['CONDITION', 'BUFF', 'DEBUFF'].includes(editEntity.category)) {
+      setStatusEffectCategory(editEntity.category);
+    }
     if (editEntity) {
       setName(editEntity.name || '');
       setNameEn(editEntity.nameEn || '');
@@ -145,7 +189,11 @@ export function CreateHomebrewDialog({
       setItemDefaultSlot(editEntity.defaultSlot || '');
       if (editEntity.rarity) setRarity(editEntity.rarity);
       if (editEntity.attunement !== undefined) setAttunement(editEntity.attunement);
-      if (editEntity.weight !== undefined) setWeight(String(editEntity.weight || ''));
+      if (editEntity.weight !== undefined) {
+        const rawWeight = String(editEntity.weight || '');
+        const numericWeight = rawWeight.replace(',', '.').replace(/[^\d.]/g, '');
+        setWeight(numericWeight);
+      }
       if (editEntity.cost !== undefined) setCost(String(editEntity.cost || ''));
       if (editEntity.costCp !== undefined) setItemCostCp(editEntity.costCp || 0);
       if (editEntity.costSp !== undefined) setItemCostSp(editEntity.costSp || 0);
@@ -199,6 +247,52 @@ export function CreateHomebrewDialog({
         }
         if (itemMechanics.magicBonus !== undefined) {
           setWeaponMagicBonus(itemMechanics.magicBonus);
+        }
+        if (itemMechanics.range) {
+          const numericRange = String(itemMechanics.range).replace(',', '.').replace(/[^\d.]/g, '');
+          setWeaponRangeMeters(numericRange);
+        }
+        if (Array.isArray(itemMechanics.actions)) {
+          setWeaponActions(
+            itemMechanics.actions.map((act: any) => ({
+              name: act.name || '',
+              actionType: act.actionType || 'ACTION',
+              description: act.description || '',
+              attackBonus: act.attackBonus ?? '',
+              rangeMeters: act.range
+                ? String(act.range).replace(',', '.').replace(/[^\d.]/g, '')
+                : '',
+              attackRolls: Array.isArray(act.attackRolls)
+                ? act.attackRolls.map((ar: any) => ({
+                    label: ar.label || '',
+                    diceFormula: ar.diceFormula || '1d20',
+                    attackBonus: ar.attackBonus ?? '',
+                  }))
+                : [],
+              maxCharges: act.maxCharges ?? '',
+              rechargeOn: act.rechargeOn || 'NONE',
+              damageRolls: Array.isArray(act.damageRolls)
+                ? act.damageRolls.map((r: any) => ({
+                    diceCount: r.diceCount || 1,
+                    diceType: r.diceType || 6,
+                    damageType: r.damageType || 'FIRE',
+                    bonusModifier: r.bonusModifier || 0,
+                    conditional: !!r.conditional,
+                    conditionNote: r.conditionNote || '',
+                  }))
+                : [],
+              statusEffects: Array.isArray(act.statusEffects)
+                ? act.statusEffects.map((se: any) => ({
+                    statusEffectId: se.statusEffectId || '',
+                    statusEffectName: se.statusEffectName || '',
+                    triggerType: se.triggerType || 'ON_HIT',
+                    saveAbility: se.saveAbility || '',
+                    durationRounds: se.durationRounds ?? '',
+                    targetType: se.targetType === 'SELF' ? 'SELF' : 'TARGET',
+                  }))
+                : [],
+            }))
+          );
         }
         if (itemMechanics.baseAc !== undefined) {
           setArmorBaseAc(itemMechanics.baseAc);
@@ -443,6 +537,8 @@ export function CreateHomebrewDialog({
   const [weaponMagicBonus, setWeaponMagicBonus] = useState(0);
   const [weaponVersatileDice, setWeaponVersatileDice] = useState('');
   const [weaponProps, setWeaponProps] = useState<string[]>([]);
+  const [weaponRangeMeters, setWeaponRangeMeters] = useState('');
+  const [weaponActions, setWeaponActions] = useState<ItemGrantedActionDraft[]>([]);
 
   // Armor mechanical fields
   const [armorCategory, setArmorCategory] = useState('LIGHT');
@@ -474,16 +570,15 @@ export function CreateHomebrewDialog({
 
   const { data: classes2024 = [] } = useReferenceClasses('SRD_2024');
   const { data: classes2014 = [] } = useReferenceClasses('SRD_2014');
-  const { data: classesHb = [] } = useReferenceClasses('HOMEBREW');
 
   const availableParentClasses = useMemo(() => {
     const seen = new Set<string>();
-    return [...classes2024, ...classes2014, ...classesHb].filter((c) => {
+    return [...classes2024, ...classes2014].filter((c) => {
       if (!c?.id || seen.has(c.id)) return false;
       seen.add(c.id);
       return true;
     });
-  }, [classes2024, classes2014, classesHb]);
+  }, [classes2024, classes2014]);
 
   useEffect(() => {
     if (!parentArchetypeId && availableParentClasses.length > 0) {
@@ -496,11 +591,17 @@ export function CreateHomebrewDialog({
     let active = true;
     Promise.all([
       fetchFeats({ ruleset: 'SRD_2024', limit: 100 }).catch(() => ({ items: [] })),
-      fetchFeats({ ruleset: 'HOMEBREW', limit: 100 }).catch(() => ({ items: [] })),
-    ]).then(([srdPage, hbPage]) => {
+      tavernId
+        ? fetchTavernHomebrew(tavernId, { category: 'feats', limit: 100 }).catch(() => [])
+        : Promise.resolve([]),
+    ]).then(([srdPage, tavernFeats]) => {
       if (!active) return;
       const seen = new Set<string>();
-      const list = [...(hbPage?.items || []), ...(srdPage?.items || [])].filter((f) => {
+      const hbFeats = (tavernFeats || []).map((entry) => ({
+        ...(entry.data as Record<string, unknown>),
+        id: entry.id,
+      })) as Feat[];
+      const list = [...hbFeats, ...(srdPage?.items || [])].filter((f) => {
         if (!f?.id || seen.has(f.id)) return false;
         seen.add(f.id);
         return true;
@@ -510,7 +611,7 @@ export function CreateHomebrewDialog({
     return () => {
       active = false;
     };
-  }, [open, activeCategory]);
+  }, [open, activeCategory, tavernId]);
 
   const spellMutation = useCreateHomebrewSpell();
   const featMutation = useCreateHomebrewFeat();
@@ -518,6 +619,7 @@ export function CreateHomebrewDialog({
   const classMutation = useCreateHomebrewClass();
   const subclassMutation = useCreateHomebrewSubclass();
   const lineageMutation = useCreateHomebrewLineage();
+  const statusEffectMutation = useCreateHomebrewStatusEffect();
 
   const updateSpellMutation = useUpdateHomebrewSpell();
   const updateFeatMutation = useUpdateHomebrewFeat();
@@ -525,6 +627,7 @@ export function CreateHomebrewDialog({
   const updateClassMutation = useUpdateHomebrewClass();
   const updateSubclassMutation = useUpdateHomebrewSubclass();
   const updateLineageMutation = useUpdateHomebrewLineage();
+  const updateStatusEffectMutation = useUpdateHomebrewStatusEffect();
 
   const isPending =
     spellMutation.isPending ||
@@ -533,11 +636,13 @@ export function CreateHomebrewDialog({
     classMutation.isPending ||
     subclassMutation.isPending ||
     lineageMutation.isPending ||
+    statusEffectMutation.isPending ||
     updateSpellMutation.isPending ||
     updateFeatMutation.isPending ||
     updateItemMutation.isPending ||
     updateClassMutation.isPending ||
     updateSubclassMutation.isPending ||
+    updateStatusEffectMutation.isPending ||
     updateLineageMutation.isPending;
 
   if (!open) return null;
@@ -549,6 +654,7 @@ export function CreateHomebrewDialog({
     classes: editEntity ? 'Editar Classe Homebrew' : 'Criar Nova Classe Homebrew',
     subclasses: editEntity ? 'Editar Subclasse Homebrew' : 'Criar Nova Subclasse Homebrew',
     lineages: editEntity ? 'Editar Linhagem Homebrew' : 'Criar Nova Linhagem Homebrew',
+    'status-effects': editEntity ? 'Editar Efeito de Status' : 'Criar Novo Efeito de Status',
   };
 
   const categoryTabs: { id: HomebrewCategory; label: string }[] = [
@@ -558,6 +664,7 @@ export function CreateHomebrewDialog({
     { id: 'classes', label: 'Classe' },
     { id: 'subclasses', label: 'Subclasse' },
     { id: 'lineages', label: 'Linhagem' },
+    { id: 'status-effects', label: 'Efeito de Status' },
   ];
 
   const toggleWeaponProperty = (prop: string) => {
@@ -592,6 +699,99 @@ export function CreateHomebrewDialog({
 
   const removeDraftProgressionFeat = (idx: number) => {
     setProgressionFeats((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const addWeaponAction = () => {
+    setWeaponActions((prev) => [
+      ...prev,
+      {
+        name: '',
+        actionType: 'ACTION',
+        description: '',
+        attackBonus: '',
+        rangeMeters: '',
+        attackRolls: [],
+        maxCharges: '',
+        rechargeOn: 'NONE',
+        damageRolls: [],
+        statusEffects: [],
+      },
+    ]);
+  };
+
+  const updateWeaponAction = (idx: number, patch: Partial<ItemGrantedActionDraft>) => {
+    setWeaponActions((prev) => prev.map((a, i) => (i === idx ? { ...a, ...patch } : a)));
+  };
+
+  const removeWeaponAction = (idx: number) => {
+    setWeaponActions((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const addWeaponActionAttackRoll = (actionIdx: number) => {
+    setWeaponActions((prev) =>
+      prev.map((a, i) =>
+        i === actionIdx
+          ? {
+              ...a,
+              attackRolls: [
+                ...a.attackRolls,
+                {
+                  label: `Ataque ${a.attackRolls.length + 1}`,
+                  diceFormula: '1d20',
+                  attackBonus: a.attackBonus !== '' ? a.attackBonus : 0,
+                },
+              ],
+            }
+          : a
+      )
+    );
+  };
+
+  const addWeaponActionDamageRoll = (actionIdx: number) => {
+    setWeaponActions((prev) =>
+      prev.map((a, i) =>
+        i === actionIdx
+          ? {
+              ...a,
+              damageRolls: [
+                ...a.damageRolls,
+                {
+                  diceCount: 1,
+                  diceType: 6,
+                  damageType: 'FIRE',
+                  bonusModifier: 0,
+                  conditional: false,
+                  conditionNote: '',
+                },
+              ],
+            }
+          : a
+      )
+    );
+  };
+
+  const addWeaponActionStatusEffect = (actionIdx: number) => {
+    const first = statusEffectsCatalog[0];
+    setWeaponActions((prev) =>
+      prev.map((a, i) =>
+        i === actionIdx
+          ? {
+              ...a,
+              statusEffects: [
+                ...a.statusEffects,
+                {
+                  statusEffectId: first?.id || '',
+                  statusEffectName: first?.name || '',
+                  triggerType: 'ON_HIT',
+                  saveAbility: '',
+                  durationRounds: 1,
+                  targetType: 'TARGET',
+                },
+              ],
+            }
+          : a
+      )
+    );
   };
 
   const buildProgressionFeatsPayload = (list: DraftProgressionFeat[] = progressionFeats): HomebrewProgressionFeatPayload[] => {
@@ -899,13 +1099,31 @@ export function CreateHomebrewDialog({
           })),
         };
 
+        const normalizedTag = moduleTag.trim() || undefined;
+        let resultStatus: ModerationStatus | undefined;
         if (editEntity?.id) {
-          await updateSpellMutation.mutateAsync({ id: editEntity.id, data: spellPayload });
-          toast.success('Magia Homebrew atualizada com sucesso!');
+          const res = await updateSpellMutation.mutateAsync({
+            tavernId,
+            id: editEntity.id,
+            moduleTag: normalizedTag,
+            data: spellPayload,
+          });
+          resultStatus = res.moderationStatus;
         } else {
-          await spellMutation.mutateAsync(spellPayload);
-          toast.success('Magia Homebrew criada com sucesso!');
+          const res = await spellMutation.mutateAsync({
+            tavernId,
+            moduleTag: normalizedTag,
+            data: spellPayload,
+          });
+          resultStatus = res.moderationStatus;
         }
+        toast.success(
+          resultStatus === 'PENDING'
+            ? 'Magia enviada! Aguardando aprovação da moderação da Taberna.'
+            : editEntity?.id
+            ? 'Magia Homebrew atualizada com sucesso!'
+            : 'Magia Homebrew criada com sucesso!'
+        );
       } else if (activeCategory === 'feats') {
         const abilityBonuses: Record<string, number> = {};
         let abilityBonusChoice: any = undefined;
@@ -972,16 +1190,35 @@ export function CreateHomebrewDialog({
             : undefined,
         };
 
+        const normalizedTag = moduleTag.trim() || undefined;
+        let resultStatus: ModerationStatus | undefined;
         if (editEntity?.id) {
-          await updateFeatMutation.mutateAsync({ id: editEntity.id, data: featPayload });
-          toast.success('Talento Homebrew atualizado com sucesso!');
+          const res = await updateFeatMutation.mutateAsync({
+            tavernId,
+            id: editEntity.id,
+            moduleTag: normalizedTag,
+            data: featPayload,
+          });
+          resultStatus = res.moderationStatus;
         } else {
-          await featMutation.mutateAsync(featPayload);
-          toast.success('Talento Homebrew criado com sucesso!');
+          const res = await featMutation.mutateAsync({
+            tavernId,
+            moduleTag: normalizedTag,
+            data: featPayload,
+          });
+          resultStatus = res.moderationStatus;
         }
+        toast.success(
+          resultStatus === 'PENDING'
+            ? 'Talento enviado! Aguardando aprovação da moderação da Taberna.'
+            : editEntity?.id
+            ? 'Talento Homebrew atualizado com sucesso!'
+            : 'Talento Homebrew criado com sucesso!'
+        );
       } else if (activeCategory === 'items') {
         let mechanicalProperties: any = undefined;
         if (itemCategory === 'WEAPON') {
+          const formattedRange = formatMetersToFeet(weaponRangeMeters);
           mechanicalProperties = {
             damageRolls: weaponDamageRolls.map((r) => ({
               diceFormula: `${Math.max(1, r.diceCount)}d${r.diceType}`,
@@ -996,6 +1233,50 @@ export function CreateHomebrewDialog({
             properties: weaponProps,
             versatileDice: weaponVersatileDice.trim() || undefined,
             magicBonus: weaponMagicBonus || undefined,
+            range: formattedRange || undefined,
+            actions: weaponActions
+              .filter((act) => act.name.trim().length > 0)
+              .map((act) => {
+                const actionRange = formatMetersToFeet(act.rangeMeters);
+                const mappedAttackRolls = act.attackRolls.map((ar) => ({
+                  label: ar.label.trim() || undefined,
+                  diceFormula: ar.diceFormula || '1d20',
+                  attackBonus: ar.attackBonus === '' ? undefined : Number(ar.attackBonus),
+                }));
+                const fallbackBonus =
+                  act.attackBonus !== ''
+                    ? Number(act.attackBonus)
+                    : mappedAttackRolls[0]?.attackBonus;
+                return {
+                  name: act.name.trim(),
+                  actionType: act.actionType,
+                  description: act.description.trim() || undefined,
+                  attackBonus: fallbackBonus,
+                  range: actionRange || undefined,
+                  attackRolls: mappedAttackRolls.length > 0 ? mappedAttackRolls : undefined,
+                  maxCharges: act.maxCharges === '' ? undefined : Math.max(0, Number(act.maxCharges)),
+                  rechargeOn: act.rechargeOn,
+                damageRolls: act.damageRolls.map((r) => ({
+                  diceFormula: `${Math.max(1, r.diceCount)}d${r.diceType}`,
+                  diceCount: Math.max(1, r.diceCount),
+                  diceType: r.diceType,
+                  damageType: r.damageType,
+                  bonusModifier: r.bonusModifier || 0,
+                  conditional: r.conditional,
+                  conditionNote: r.conditionNote.trim() || undefined,
+                })),
+                statusEffects: act.statusEffects
+                  .filter((se) => se.statusEffectId || se.statusEffectName)
+                  .map((se) => ({
+                    statusEffectId: se.statusEffectId || undefined,
+                    statusEffectName: se.statusEffectName || undefined,
+                    triggerType: se.triggerType || 'ON_HIT',
+                    saveAbility: se.saveAbility || undefined,
+                    durationRounds: se.durationRounds === '' ? undefined : Number(se.durationRounds),
+                    targetType: se.targetType || 'TARGET',
+                  })),
+                };
+              }),
           };
         } else if (itemCategory === 'ARMOR') {
           mechanicalProperties = {
@@ -1021,6 +1302,16 @@ export function CreateHomebrewDialog({
         const coinCost = coinParts.join(', ');
         const finalCost = coinCost || cost.trim() || undefined;
 
+        const parsedWeight = weight.trim() !== '' ? parseFloat(weight.replace(',', '.')) : NaN;
+        if (weight.trim() !== '' && (!Number.isFinite(parsedWeight) || parsedWeight < 0)) {
+          setErrorMsg('O peso deve ser um número maior ou igual a 0,00.');
+          return;
+        }
+        const formattedWeight =
+          Number.isFinite(parsedWeight) && parsedWeight >= 0
+            ? `${parsedWeight} kg`
+            : undefined;
+
         const itemPayload = {
           name: name.trim(),
           nameEn: nameEn.trim() || undefined,
@@ -1029,19 +1320,37 @@ export function CreateHomebrewDialog({
           rarity,
           attunement,
           cost: finalCost,
-          weight: weight.trim() || undefined,
+          weight: formattedWeight,
           description: description.trim(),
           mechanicalProperties,
           defaultSlot: ['WEAPON', 'ARMOR', 'EQUIPMENT'].includes(itemCategory) && itemDefaultSlot ? itemDefaultSlot : null,
         };
 
+        const normalizedTag = moduleTag.trim() || undefined;
+        let resultStatus: ModerationStatus | undefined;
         if (editEntity?.id) {
-          await updateItemMutation.mutateAsync({ id: editEntity.id, data: itemPayload });
-          toast.success('Item Homebrew atualizado com sucesso!');
+          const res = await updateItemMutation.mutateAsync({
+            tavernId,
+            id: editEntity.id,
+            moduleTag: normalizedTag,
+            data: itemPayload,
+          });
+          resultStatus = res.moderationStatus;
         } else {
-          await itemMutation.mutateAsync(itemPayload);
-          toast.success('Item Homebrew criado com sucesso!');
+          const res = await itemMutation.mutateAsync({
+            tavernId,
+            moduleTag: normalizedTag,
+            data: itemPayload,
+          });
+          resultStatus = res.moderationStatus;
         }
+        toast.success(
+          resultStatus === 'PENDING'
+            ? 'Item enviado! Aguardando aprovação da moderação da Taberna.'
+            : editEntity?.id
+            ? 'Item Homebrew atualizado com sucesso!'
+            : 'Item Homebrew criado com sucesso!'
+        );
       } else if (activeCategory === 'classes') {
         const classPayload = {
           name: name.trim(),
@@ -1056,13 +1365,31 @@ export function CreateHomebrewDialog({
           progressionFeats: buildProgressionFeatsPayload(progressionFeats),
         };
 
+        const normalizedTag = moduleTag.trim() || undefined;
+        let resultStatus: ModerationStatus | undefined;
         if (editEntity?.id) {
-          await updateClassMutation.mutateAsync({ id: editEntity.id, data: classPayload });
-          toast.success('Classe Homebrew atualizada com sucesso!');
+          const res = await updateClassMutation.mutateAsync({
+            tavernId,
+            id: editEntity.id,
+            moduleTag: normalizedTag,
+            data: classPayload,
+          });
+          resultStatus = res.moderationStatus;
         } else {
-          await classMutation.mutateAsync(classPayload);
-          toast.success('Classe Homebrew criada com sucesso!');
+          const res = await classMutation.mutateAsync({
+            tavernId,
+            moduleTag: normalizedTag,
+            data: classPayload,
+          });
+          resultStatus = res.moderationStatus;
         }
+        toast.success(
+          resultStatus === 'PENDING'
+            ? 'Classe enviada! Aguardando aprovação da moderação da Taberna.'
+            : editEntity?.id
+            ? 'Classe Homebrew atualizada com sucesso!'
+            : 'Classe Homebrew criada com sucesso!'
+        );
       } else if (activeCategory === 'subclasses') {
         if (!parentArchetypeId) {
           setErrorMsg('Selecione a classe principal desta subclasse.');
@@ -1076,13 +1403,31 @@ export function CreateHomebrewDialog({
           progressionFeats: buildProgressionFeatsPayload(progressionFeats),
         };
 
+        const normalizedTag = moduleTag.trim() || undefined;
+        let resultStatus: ModerationStatus | undefined;
         if (editEntity?.id) {
-          await updateSubclassMutation.mutateAsync({ id: editEntity.id, data: subclassPayload });
-          toast.success('Subclasse Homebrew atualizada com sucesso!');
+          const res = await updateSubclassMutation.mutateAsync({
+            tavernId,
+            id: editEntity.id,
+            moduleTag: normalizedTag,
+            data: subclassPayload,
+          });
+          resultStatus = res.moderationStatus;
         } else {
-          await subclassMutation.mutateAsync(subclassPayload);
-          toast.success('Subclasse Homebrew criada com sucesso!');
+          const res = await subclassMutation.mutateAsync({
+            tavernId,
+            moduleTag: normalizedTag,
+            data: subclassPayload,
+          });
+          resultStatus = res.moderationStatus;
         }
+        toast.success(
+          resultStatus === 'PENDING'
+            ? 'Subclasse enviada! Aguardando aprovação da moderação da Taberna.'
+            : editEntity?.id
+            ? 'Subclasse Homebrew atualizada com sucesso!'
+            : 'Subclasse Homebrew criada com sucesso!'
+        );
       } else if (activeCategory === 'lineages') {
         const lineagePayload = {
           name: name.trim(),
@@ -1092,13 +1437,64 @@ export function CreateHomebrewDialog({
           inlineFeats: buildProgressionFeatsPayload(lineageFeats),
         };
 
+        const normalizedTag = moduleTag.trim() || undefined;
+        let resultStatus: ModerationStatus | undefined;
         if (editEntity?.id) {
-          await updateLineageMutation.mutateAsync({ id: editEntity.id, data: lineagePayload });
-          toast.success('Linhagem Homebrew atualizada com sucesso!');
+          const res = await updateLineageMutation.mutateAsync({
+            tavernId,
+            id: editEntity.id,
+            moduleTag: normalizedTag,
+            data: lineagePayload,
+          });
+          resultStatus = res.moderationStatus;
         } else {
-          await lineageMutation.mutateAsync(lineagePayload);
-          toast.success('Linhagem Homebrew criada com sucesso!');
+          const res = await lineageMutation.mutateAsync({
+            tavernId,
+            moduleTag: normalizedTag,
+            data: lineagePayload,
+          });
+          resultStatus = res.moderationStatus;
         }
+        toast.success(
+          resultStatus === 'PENDING'
+            ? 'Linhagem enviada! Aguardando aprovação da moderação da Taberna.'
+            : editEntity?.id
+            ? 'Linhagem Homebrew atualizada com sucesso!'
+            : 'Linhagem Homebrew criada com sucesso!'
+        );
+      } else if (activeCategory === 'status-effects') {
+        const statusEffectPayload = {
+          name: name.trim(),
+          nameEn: nameEn.trim() || undefined,
+          category: statusEffectCategory,
+          description: description.trim(),
+        };
+
+        const normalizedTag = moduleTag.trim() || undefined;
+        let resultStatus: ModerationStatus | undefined;
+        if (editEntity?.id) {
+          const res = await updateStatusEffectMutation.mutateAsync({
+            tavernId,
+            id: editEntity.id,
+            moduleTag: normalizedTag,
+            data: statusEffectPayload,
+          });
+          resultStatus = res.moderationStatus;
+        } else {
+          const res = await statusEffectMutation.mutateAsync({
+            tavernId,
+            moduleTag: normalizedTag,
+            data: statusEffectPayload,
+          });
+          resultStatus = res.moderationStatus;
+        }
+        toast.success(
+          resultStatus === 'PENDING'
+            ? 'Efeito de Status enviado! Aguardando aprovação da moderação da Taberna.'
+            : editEntity?.id
+            ? 'Efeito de Status atualizado com sucesso!'
+            : 'Efeito de Status criado com sucesso!'
+        );
       }
 
       onClose();
@@ -1164,10 +1560,19 @@ export function CreateHomebrewDialog({
           )}
 
           <p className="text-xs text-slate-400">
-            Conteúdos criados recebem o selo{' '}
-            <span className="text-amber-400 font-semibold">HOMEBREW</span> e integram-se
-            automaticamente às fichas de personagem.
+            Conteúdos publicados nesta Taberna ficam disponíveis para seleção em fichas de personagem.
           </p>
+
+          {userRole === 'DRUNKARD' && (
+            <div className="p-2.5 rounded-md bg-amber-950/40 border border-amber-700/50 text-xs text-amber-200 flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+              <span>
+                {editEntity?.moderationStatus === 'PUBLISHED'
+                  ? 'Atenção: editar uma entrada já publicada enviará ela novamente para Aguardando aprovação na Fila de Moderação.'
+                  : 'Como Bebum, sua submissão ficará Aguardando aprovação de um Garçom ou Taberneiro antes de ser publicada.'}
+              </span>
+            </div>
+          )}
         </CardHeader>
 
         <form onSubmit={handleSubmit}>
@@ -1178,6 +1583,20 @@ export function CreateHomebrewDialog({
                 <span>{errorMsg}</span>
               </div>
             )}
+
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">
+                Tag de Módulo (opcional)
+              </label>
+              <input
+                type="text"
+                value={moduleTag}
+                onChange={(e) => setModuleTag(e.target.value)}
+                placeholder="Ex: Campanha Sombria, Regras da Casa"
+                maxLength={60}
+                className="w-full bg-slate-900 border border-slate-700 rounded px-3 py-2 text-sm text-amber-50 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500"
+              />
+            </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div>
@@ -2665,6 +3084,36 @@ export function CreateHomebrewDialog({
                           className="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-xs text-amber-50"
                         />
                       </div>
+                      <div className="col-span-2">
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          Alcance da Arma (em metros)
+                        </label>
+                        <div className="flex items-center gap-3">
+                          <div className="relative flex-1">
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.5"
+                              data-testid="weapon-range-input"
+                              value={weaponRangeMeters}
+                              onChange={(e) => setWeaponRangeMeters(e.target.value)}
+                              placeholder="1.5"
+                              className="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 pr-8 text-xs text-amber-50"
+                            />
+                            <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] text-slate-400 pointer-events-none">
+                              m
+                            </span>
+                          </div>
+                          {weaponRangeMeters && (
+                            <span
+                              data-testid="weapon-range-feet-preview"
+                              className="text-xs text-amber-300 font-mono shrink-0"
+                            >
+                              {formatMetersToFeet(weaponRangeMeters)}
+                            </span>
+                          )}
+                        </div>
+                      </div>
                     </div>
 
                     <div>
@@ -2690,6 +3139,356 @@ export function CreateHomebrewDialog({
                           );
                         })}
                       </div>
+                    </div>
+
+                    {/* Weapon Granted Actions Builder */}
+                    <div className="pt-2 border-t border-slate-800 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-300">
+                          Ações Vinculadas à Ficha (Opcional)
+                        </span>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          data-testid="add-weapon-action-btn"
+                          onClick={addWeaponAction}
+                          className="h-6 text-[11px] border-amber-700/50 text-amber-200 bg-slate-950 hover:bg-slate-800"
+                        >
+                          <Plus className="w-3 h-3 mr-1" />
+                          Adicionar Ação
+                        </Button>
+                      </div>
+
+                      {weaponActions.map((act, aIdx) => (
+                        <div
+                          key={aIdx}
+                          className="p-3 rounded-lg bg-slate-950 border border-slate-800 space-y-2.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-semibold text-amber-200">
+                              Ação #{aIdx + 1}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => removeWeaponAction(aIdx)}
+                              className="text-red-400 hover:text-red-300 text-xs flex items-center gap-1"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              Remover
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            <input
+                              type="text"
+                              value={act.name}
+                              onChange={(e) => updateWeaponAction(aIdx, { name: e.target.value })}
+                              placeholder="Nome da Ação *"
+                              data-testid={`weapon-action-name-${aIdx}`}
+                              className="bg-slate-900 border border-slate-700 rounded px-2.5 py-1.5 text-xs text-amber-50"
+                            />
+                            <select
+                              value={act.actionType}
+                              onChange={(e) =>
+                                updateWeaponAction(aIdx, {
+                                  actionType: e.target.value as ItemGrantedActionDraft['actionType'],
+                                })
+                              }
+                              className="bg-slate-900 border border-slate-700 rounded px-2 py-1.5 text-xs text-amber-50"
+                            >
+                              <option value="ACTION">Ação</option>
+                              <option value="BONUS_ACTION">Ação Bônus</option>
+                              <option value="REACTION">Reação</option>
+                              <option value="FREE">Livre</option>
+                            </select>
+                            <input
+                              type="number"
+                              value={act.attackBonus}
+                              onChange={(e) =>
+                                updateWeaponAction(aIdx, {
+                                  attackBonus: e.target.value === '' ? '' : Number(e.target.value),
+                                })
+                              }
+                              placeholder="Bônus Ataque (opc.)"
+                              className="bg-slate-900 border border-slate-700 rounded px-2.5 py-1.5 text-xs text-amber-50"
+                            />
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2">
+                            <input
+                              type="number"
+                              min="0"
+                              value={act.maxCharges}
+                              onChange={(e) =>
+                                updateWeaponAction(aIdx, {
+                                  maxCharges: e.target.value === '' ? '' : Math.max(0, Number(e.target.value)),
+                                })
+                              }
+                              placeholder="Cargas Máx. (opc.)"
+                              data-testid={`weapon-action-charges-${aIdx}`}
+                              className="bg-slate-900 border border-slate-700 rounded px-2.5 py-1.5 text-xs text-amber-50"
+                            />
+                            <select
+                              value={act.rechargeOn}
+                              onChange={(e) =>
+                                updateWeaponAction(aIdx, {
+                                  rechargeOn: e.target.value as ItemGrantedActionDraft['rechargeOn'],
+                                })
+                              }
+                              className="bg-slate-900 border border-slate-700 rounded px-2 py-1.5 text-xs text-amber-50"
+                            >
+                              <option value="NONE">Sem recarga automática</option>
+                              <option value="SHORT_REST">Recupera em Descanso Curto</option>
+                              <option value="LONG_REST">Recupera em Descanso Longo</option>
+                            </select>
+                          </div>
+
+                          <textarea
+                            rows={2}
+                            value={act.description}
+                            onChange={(e) => updateWeaponAction(aIdx, { description: e.target.value })}
+                            placeholder="Descrição do efeito da ação..."
+                            className="w-full bg-slate-900 border border-slate-700 rounded px-2.5 py-1.5 text-xs text-amber-50"
+                          />
+
+                          {/* Action Attack Rolls */}
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between">
+                              <span className="text-[11px] text-slate-400">Rolagens de Ataque</span>
+                              <button
+                                type="button"
+                                data-testid={`add-weapon-action-attack-${aIdx}`}
+                                onClick={() => addWeaponActionAttackRoll(aIdx)}
+                                className="text-[11px] text-amber-300 hover:underline"
+                              >
+                                + Ataque
+                              </button>
+                            </div>
+                            {act.attackRolls.map((ar, arIdx) => (
+                              <div key={arIdx} className="grid grid-cols-4 gap-1.5 items-center">
+                                <input
+                                  type="text"
+                                  value={ar.label}
+                                  onChange={(e) => {
+                                    const next = [...act.attackRolls];
+                                    next[arIdx] = { ...ar, label: e.target.value };
+                                    updateWeaponAction(aIdx, { attackRolls: next });
+                                  }}
+                                  placeholder="Rótulo (opc.)"
+                                  data-testid={`weapon-action-attack-label-${aIdx}-${arIdx}`}
+                                  className="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-amber-50"
+                                />
+                                <select
+                                  value={ar.diceFormula}
+                                  onChange={(e) => {
+                                    const next = [...act.attackRolls];
+                                    next[arIdx] = { ...ar, diceFormula: e.target.value };
+                                    updateWeaponAction(aIdx, { attackRolls: next });
+                                  }}
+                                  className="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-amber-50"
+                                >
+                                  <option value="1d20">1d20 (Normal)</option>
+                                  <option value="2d20kh1">2d20kh1 (Vantagem)</option>
+                                  <option value="2d20kl1">2d20kl1 (Desvantagem)</option>
+                                </select>
+                                <input
+                                  type="number"
+                                  value={ar.attackBonus}
+                                  onChange={(e) => {
+                                    const next = [...act.attackRolls];
+                                    next[arIdx] = {
+                                      ...ar,
+                                      attackBonus: e.target.value === '' ? '' : Number(e.target.value),
+                                    };
+                                    updateWeaponAction(aIdx, { attackRolls: next });
+                                  }}
+                                  placeholder="Bônus (+)"
+                                  data-testid={`weapon-action-attack-bonus-${aIdx}-${arIdx}`}
+                                  className="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-amber-50"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    updateWeaponAction(aIdx, {
+                                      attackRolls: act.attackRolls.filter((_, idx) => idx !== arIdx),
+                                    });
+                                  }}
+                                  className="text-red-400 text-xs"
+                                >
+                                  Remover
+                                </button>
+                              </div>
+                            ))}
+
+                            {(act.attackRolls.length > 0 || act.rangeMeters !== '') && (
+                              <div className="pt-1">
+                                <label className="block text-[11px] text-slate-400 mb-1">
+                                  Alcance da Ação (opc. — sobrescreve o alcance da arma)
+                                </label>
+                                <div className="flex items-center gap-3">
+                                  <div className="relative flex-1">
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      step="0.5"
+                                      data-testid={`weapon-action-range-${aIdx}`}
+                                      value={act.rangeMeters}
+                                      onChange={(e) =>
+                                        updateWeaponAction(aIdx, { rangeMeters: e.target.value })
+                                      }
+                                      placeholder="Ex: 36"
+                                      className="w-full bg-slate-900 border border-slate-700 rounded px-2.5 py-1 pr-8 text-xs text-amber-50"
+                                    />
+                                    <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] text-slate-400 pointer-events-none">
+                                      m
+                                    </span>
+                                  </div>
+                                  {act.rangeMeters && (
+                                    <span
+                                      data-testid={`weapon-action-range-feet-${aIdx}`}
+                                      className="text-xs text-amber-300 font-mono shrink-0"
+                                    >
+                                      {formatMetersToFeet(act.rangeMeters)}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Action Damage Rolls */}
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between">
+                              <span className="text-[11px] text-slate-400">Dados de Dano da Ação</span>
+                              <button
+                                type="button"
+                                onClick={() => addWeaponActionDamageRoll(aIdx)}
+                                className="text-[11px] text-amber-300 hover:underline"
+                              >
+                                + Dano
+                              </button>
+                            </div>
+                            {act.damageRolls.map((dr, rIdx) => (
+                              <div key={rIdx} className="grid grid-cols-4 gap-1.5 items-center">
+                                <input
+                                  type="number"
+                                  min={1}
+                                  value={dr.diceCount}
+                                  onChange={(e) => {
+                                    const next = [...act.damageRolls];
+                                    next[rIdx] = { ...dr, diceCount: Math.max(1, Number(e.target.value) || 1) };
+                                    updateWeaponAction(aIdx, { damageRolls: next });
+                                  }}
+                                  className="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-amber-50"
+                                />
+                                <select
+                                  value={dr.diceType}
+                                  onChange={(e) => {
+                                    const next = [...act.damageRolls];
+                                    next[rIdx] = { ...dr, diceType: Number(e.target.value) };
+                                    updateWeaponAction(aIdx, { damageRolls: next });
+                                  }}
+                                  className="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-amber-50"
+                                >
+                                  {[4, 6, 8, 10, 12, 20].map((d) => (
+                                    <option key={d} value={d}>d{d}</option>
+                                  ))}
+                                </select>
+                                <select
+                                  value={dr.damageType}
+                                  onChange={(e) => {
+                                    const next = [...act.damageRolls];
+                                    next[rIdx] = { ...dr, damageType: e.target.value };
+                                    updateWeaponAction(aIdx, { damageRolls: next });
+                                  }}
+                                  className="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-amber-50"
+                                >
+                                  {DAMAGE_TYPES.map((dt) => (
+                                    <option key={dt} value={dt}>{dt}</option>
+                                  ))}
+                                </select>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    updateWeaponAction(aIdx, {
+                                      damageRolls: act.damageRolls.filter((_, idx) => idx !== rIdx),
+                                    });
+                                  }}
+                                  className="text-red-400 text-xs"
+                                >
+                                  Remover
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+
+                          {/* Action Status Effects */}
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between">
+                              <span className="text-[11px] text-slate-400">Condições Aplicadas</span>
+                              <button
+                                type="button"
+                                onClick={() => addWeaponActionStatusEffect(aIdx)}
+                                className="text-[11px] text-amber-300 hover:underline"
+                              >
+                                + Condição
+                              </button>
+                            </div>
+                            {act.statusEffects.map((se, sIdx) => (
+                              <div key={sIdx} className="grid grid-cols-3 gap-1.5 items-center">
+                                <select
+                                  value={se.statusEffectId}
+                                  onChange={(e) => {
+                                    const found = statusEffectsCatalog.find((c) => c.id === e.target.value);
+                                    const next = [...act.statusEffects];
+                                    next[sIdx] = {
+                                      ...se,
+                                      statusEffectId: e.target.value,
+                                      statusEffectName: found?.name || '',
+                                    };
+                                    updateWeaponAction(aIdx, { statusEffects: next });
+                                  }}
+                                  className="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-amber-50"
+                                >
+                                  <option value="">Selecionar condição...</option>
+                                  {statusEffectsCatalog.map((eff) => (
+                                    <option key={eff.id} value={eff.id}>
+                                      {eff.name}
+                                    </option>
+                                  ))}
+                                </select>
+                                <select
+                                  value={se.targetType}
+                                  onChange={(e) => {
+                                    const next = [...act.statusEffects];
+                                    next[sIdx] = {
+                                      ...se,
+                                      targetType: e.target.value as 'TARGET' | 'SELF',
+                                    };
+                                    updateWeaponAction(aIdx, { statusEffects: next });
+                                  }}
+                                  className="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-amber-50"
+                                >
+                                  <option value="TARGET">No Alvo</option>
+                                  <option value="SELF">Em Si Mesmo</option>
+                                </select>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    updateWeaponAction(aIdx, {
+                                      statusEffects: act.statusEffects.filter((_, idx) => idx !== sIdx),
+                                    });
+                                  }}
+                                  className="text-red-400 text-xs"
+                                >
+                                  Remover
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
                     </div>
                   </div>
                 )}
@@ -2829,13 +3628,21 @@ export function CreateHomebrewDialog({
                     <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">
                       Peso
                     </label>
-                    <input
-                      type="text"
-                      value={weight}
-                      onChange={(e) => setWeight(e.target.value)}
-                      placeholder="Ex: 1,5 kg"
-                      className="w-full bg-slate-900 border border-slate-700 rounded px-3 py-2 text-sm text-amber-50"
-                    />
+                    <div className="relative">
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        data-testid="item-weight-input"
+                        value={weight}
+                        onChange={(e) => setWeight(e.target.value)}
+                        placeholder="0.00"
+                        className="w-full bg-slate-900 border border-slate-700 rounded px-3 py-2 pr-10 text-sm text-amber-50"
+                      />
+                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">
+                        kg
+                      </span>
+                    </div>
                   </div>
                 </div>
 
@@ -3375,6 +4182,23 @@ export function CreateHomebrewDialog({
                     </div>
                   )}
                 </div>
+              </div>
+            )}
+
+            {activeCategory === 'status-effects' && (
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">
+                  Tipo de Efeito *
+                </label>
+                <select
+                  value={statusEffectCategory}
+                  onChange={(e) => setStatusEffectCategory(e.target.value as 'CONDITION' | 'BUFF' | 'DEBUFF')}
+                  className="w-full bg-slate-900 border border-slate-700 rounded px-3 py-2 text-sm text-amber-50 focus:outline-none focus:border-amber-500"
+                >
+                  <option value="CONDITION">Condição</option>
+                  <option value="BUFF">Benefício (Buff)</option>
+                  <option value="DEBUFF">Penalidade (Debuff)</option>
+                </select>
               </div>
             )}
 

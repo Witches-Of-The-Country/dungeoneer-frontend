@@ -202,6 +202,20 @@ export interface CharacterAction {
   maxUses?: number | null;
   currentCharges?: number | null;
   maxCharges?: number | null;
+  range?: string | null;
+  attackRolls?: Array<{
+    label?: string | null;
+    diceFormula?: string | null;
+    attackBonus?: number | null;
+  }>;
+  statusEffects?: Array<{
+    statusEffectId?: string;
+    statusEffectName?: string;
+    triggerType?: string;
+    saveAbility?: string;
+    durationRounds?: number;
+    targetType?: string;
+  }>;
 }
 
 export interface CharacterResponse {
@@ -884,6 +898,21 @@ export function useUseFeat(characterId: string) {
     mutationFn: (featId: string) =>
       apiFetch<CharacterResponse>(`/api/characters/${characterId}/feats/${featId}/use`, {
         method: 'POST',
+      }),
+    onSuccess: (data) => {
+      queryClient.setQueryData(['characters', characterId], data);
+      queryClient.invalidateQueries({ queryKey: ['characters'], exact: true });
+    },
+  });
+}
+
+export function useUseItemAction(characterId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ itemId, actionName }: { itemId: string; actionName: string }) =>
+      apiFetch<CharacterResponse>(`/api/characters/${characterId}/items/${itemId}/actions/use`, {
+        method: 'POST',
+        body: JSON.stringify({ actionName }),
       }),
     onSuccess: (data) => {
       queryClient.setQueryData(['characters', characterId], data);

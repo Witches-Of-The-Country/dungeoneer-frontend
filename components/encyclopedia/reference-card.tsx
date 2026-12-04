@@ -1,10 +1,11 @@
 'use client';
 
 import { useState } from 'react';
-import { ChevronDown, ChevronUp } from 'lucide-react';
+import { ChevronDown, ChevronUp, Edit3, Trash2 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { MODERATION_STATUS_LABELS, type ModerationStatus } from '@/lib/api/taverns';
 
 export interface ReferenceCardProps {
   title: string;
@@ -15,8 +16,22 @@ export interface ReferenceCardProps {
   description?: string;
   metaFields?: Array<{ label: string; value: string | number | undefined | null }>;
   extraBadges?: string[];
+  moderationStatus?: ModerationStatus;
+  moduleTag?: string | null;
+  authorBadge?: string | null;
+  canEdit?: boolean;
+  canDelete?: boolean;
+  onEdit?: () => void;
+  onDelete?: () => void;
   onClick?: () => void;
 }
+
+const MODERATION_BADGE_CLASSES: Record<ModerationStatus, string> = {
+  DRAFT: 'border-zinc-500/40 text-zinc-300 bg-zinc-900/40',
+  PENDING: 'border-amber-500/40 text-amber-300 bg-amber-950/30',
+  PUBLISHED: 'border-emerald-500/40 text-emerald-300 bg-emerald-950/30',
+  REJECTED: 'border-red-500/40 text-red-300 bg-red-950/30',
+};
 
 export function ReferenceCard({
   title,
@@ -27,6 +42,13 @@ export function ReferenceCard({
   description,
   metaFields = [],
   extraBadges = [],
+  moderationStatus,
+  moduleTag,
+  authorBadge,
+  canEdit,
+  canDelete,
+  onEdit,
+  onDelete,
   onClick,
 }: ReferenceCardProps) {
   const [expanded, setExpanded] = useState(false);
@@ -75,6 +97,22 @@ export function ReferenceCard({
             )}
           </div>
           <div className="flex flex-wrap items-center gap-1.5 justify-end">
+            {moderationStatus && (
+              <Badge
+                variant="outline"
+                className={`text-[10px] px-1.5 py-0 ${MODERATION_BADGE_CLASSES[moderationStatus]}`}
+              >
+                {MODERATION_STATUS_LABELS[moderationStatus]}
+              </Badge>
+            )}
+            {moduleTag && (
+              <Badge
+                variant="outline"
+                className="text-[10px] px-1.5 py-0 border-sky-500/40 text-sky-300 bg-sky-950/20"
+              >
+                {moduleTag}
+              </Badge>
+            )}
             {ruleset && (
               <Badge variant="outline" className={`text-[10px] px-1.5 py-0 font-mono ${rulesetBadgeColor}`}>
                 {ruleset === 'SRD_2024' ? '2024' : ruleset === 'HOMEBREW' ? 'Homebrew' : '2014'}
@@ -87,6 +125,9 @@ export function ReferenceCard({
             )}
           </div>
         </div>
+        {authorBadge && (
+          <p className="text-[11px] text-muted-foreground">{authorBadge}</p>
+        )}
 
         {extraBadges.length > 0 && (
           <div className="flex flex-wrap gap-1 pt-1">
@@ -136,6 +177,38 @@ export function ReferenceCard({
                   <span className="text-muted-foreground">{f.value}</span>
                 </div>
               ))}
+          </div>
+        )}
+
+        {(canEdit || canDelete) && (onEdit || onDelete) && (
+          <div
+            className="flex items-center justify-end gap-2 pt-2 border-t border-border/40"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {canEdit && onEdit && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onEdit}
+                className="h-7 px-2.5 text-xs border-amber-600/40 text-amber-300 hover:bg-amber-950/40"
+              >
+                <Edit3 className="w-3 h-3 mr-1" />
+                Editar
+              </Button>
+            )}
+            {canDelete && onDelete && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onDelete}
+                className="h-7 px-2.5 text-xs border-red-600/40 text-red-300 hover:bg-red-950/40"
+              >
+                <Trash2 className="w-3 h-3 mr-1" />
+                Excluir
+              </Button>
+            )}
           </div>
         )}
       </CardContent>

@@ -1,10 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { Users, Loader2, Plus } from 'lucide-react';
+import { Users, Loader2 } from 'lucide-react';
 import { useInfiniteLineages, type LineageSummary } from '@/lib/api/encyclopedia';
-import { useAuth } from '@/lib/hooks/use-auth';
-import { CreateHomebrewDialog } from '@/components/homebrew/create-homebrew-dialog';
 import { SearchBar } from '@/components/encyclopedia/search-bar';
 import { ReferenceCard } from '@/components/encyclopedia/reference-card';
 import { ReferenceCardSkeleton } from '@/components/encyclopedia/reference-card-skeleton';
@@ -17,14 +15,10 @@ const RULESETS = [
   { value: 'ALL', label: 'Todos os Conjuntos' },
   { value: 'SRD_2014', label: 'SRD 2014 (5.1)' },
   { value: 'SRD_2024', label: 'SRD 2024 (5.2)' },
-  { value: 'HOMEBREW', label: 'Homebrew' },
 ];
 
 export default function LineagesPage() {
-  const { isDM } = useAuth();
-  const [createOpen, setCreateOpen] = useState(false);
   const [selectedLineage, setSelectedLineage] = useState<LineageSummary | null>(null);
-  const [editingLineage, setEditingLineage] = useState<LineageSummary | null>(null);
   const [search, setSearch] = useState('');
   const [ruleset, setRuleset] = useState('ALL');
 
@@ -60,36 +54,15 @@ export default function LineagesPage() {
             Linhagens &amp; Espécies
           </h2>
           <p className="text-sm text-muted-foreground mt-0.5">
-            Raças e espécies de personagens do SRD 2014, 2024 e Homebrew.
+            Raças e espécies de personagens oficiais do SRD 2014 e 2024.
           </p>
         </div>
-
-        {isDM && (
-          <Button
-            onClick={() => setCreateOpen(true)}
-            className="bg-amber-600 hover:bg-amber-500 text-zinc-950 font-bold shadow-sm font-serif tracking-wide flex items-center gap-2 self-start sm:self-auto"
-            data-testid="create-homebrew-button"
-          >
-            <Plus className="w-4 h-4" />
-            Criar novo
-          </Button>
-        )}
       </div>
 
-      <CreateHomebrewDialog
-        open={createOpen || !!editingLineage}
-        category="lineages"
-        editEntity={editingLineage}
-        onClose={() => {
-          setCreateOpen(false);
-          setEditingLineage(null);
-        }}
-      />
       <LineageDetailModal
         lineage={selectedLineage}
         open={!!selectedLineage}
         onClose={() => setSelectedLineage(null)}
-        onEdit={(lin) => setEditingLineage(lin)}
       />
 
       <div className="space-y-3 bg-card/60 p-4 rounded-xl border border-border/60">

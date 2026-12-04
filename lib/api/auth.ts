@@ -1,4 +1,12 @@
+import { useMemo } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { apiFetch, AUTH_TOKEN_KEY, AUTH_USER_KEY, setTokenProvider } from './client';
+
+export interface UserSummary {
+  id: string;
+  nickname: string;
+  avatarUrl?: string | null;
+}
 
 export interface UserProfile {
   id: string;
@@ -319,3 +327,45 @@ export async function logout(): Promise<void> {
 }
 
 export const clearAuth = logout;
+
+export async function fetchUserSummaries(ids: string[]): Promise<UserSummary[]> {
+  const uniqueIds = Array.from(new Set(ids.filter(Boolean)));
+  if (uniqueIds.length === 0) return [];
+  const params = new URLSearchParams();
+  uniqueIds.forEach((id) => params.append('ids', id));
+  return apiFetch<UserSummary[]>(`/api/auth/users/summaries?${params.toString()}`, {
+    suppressErrorToast: true,
+  });
+}
+
+export function useUserSummaries(userIds: string[]) {
+  const sortedKey = useMemo(
+    () => Array.from(new Set(userIds.filter(Boolean))).sort(),
+    [userIds]
+  );
+
+  const query = useQuery({
+    queryKey: ['auth', 'user-summaries', sortedKey],
+    queryFn: () => fetchUserSummaries(sortedKey),
+    enabled: sortedKey.length > 0,
+    staleTime: 1000 * 60 * 5,
+  });
+
+  const usersById = useMemo(() => {
+    const map = new Map<string, UserSummary>();
+    const current = getStoredUser();
+    if (current?.id) {
+      map.set(current.id, {
+        id: current.id,
+        nickname: current.nickname,
+        avatarUrl: current.avatarUrl,
+      });
+    }
+    (query.data ?? []).forEach((u) => {
+      map.set(u.id, u);
+    });
+    return map;
+  }, [query.data]);
+
+  return { ...query, usersById };
+}

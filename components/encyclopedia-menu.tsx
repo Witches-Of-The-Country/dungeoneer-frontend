@@ -12,6 +12,7 @@ import {
   UserCheck,
   ChevronRight,
   Crown,
+  Beer,
 } from "lucide-react";
 import { useAuth } from "@/lib/hooks/use-auth";
 
@@ -75,6 +76,13 @@ const CATEGORIES: EncyclopediaCategory[] = [
     href: "/encyclopedia/npcs",
     icon: UserCheck,
     dmOnly: true,
+  },
+  {
+    id: "taverns",
+    name: "Tabernas",
+    description: "Comunidades homebrew criadas por Mestres com conteúdos personalizados.",
+    href: "/taverns",
+    icon: Beer,
   },
 ];
 

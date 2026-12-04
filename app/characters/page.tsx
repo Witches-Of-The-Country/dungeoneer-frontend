@@ -319,7 +319,11 @@ export default function CharactersPage() {
             Enciclopédia & Referências
           </h2>
           <p className="text-slate-400 text-sm">
-            Consulte regras, magias, linhagens e arquétipos dos sistemas D&amp;D 5e e 2024.
+            Consulte regras oficiais (D&amp;D 5e e 2024) ou explore comunidades homebrew em{" "}
+            <Link href="/taverns" className="text-amber-400 hover:text-amber-300 underline underline-offset-4">
+              Tabernas
+            </Link>
+            .
           </p>
         </div>
 

@@ -28,14 +28,26 @@ import {
   Sparkles,
   Loader2,
   Edit3,
+  Trash2,
+  Check,
+  X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { MODERATION_STATUS_LABELS, type ModerationStatus } from '@/lib/api/taverns';
 
 interface ClassDetailModalProps {
   archetype: ArchetypeSummary | null;
   open: boolean;
   onClose: () => void;
   onEdit?: (archetype: ArchetypeSummary) => void;
+  onDelete?: (archetype: ArchetypeSummary) => void;
+  canEdit?: boolean;
+  canDelete?: boolean;
+  moderationStatus?: ModerationStatus;
+  moduleTag?: string | null;
+  onApprove?: () => void;
+  onReject?: () => void;
+  isModerating?: boolean;
 }
 
 const LEVELS_1_TO_20 = Array.from({ length: 20 }, (_, i) => i + 1);
@@ -52,7 +64,20 @@ function isStandardAsiLevel(className: string, level: number): boolean {
   return false;
 }
 
-export function ClassDetailModal({ archetype, open, onClose, onEdit }: ClassDetailModalProps) {
+export function ClassDetailModal({
+  archetype,
+  open,
+  onClose,
+  onEdit,
+  onDelete,
+  canEdit,
+  canDelete,
+  moderationStatus,
+  moduleTag,
+  onApprove,
+  onReject,
+  isModerating,
+}: ClassDetailModalProps) {
   const [loading, setLoading] = useState(false);
   const [featuresByLevel, setFeaturesByLevel] = useState<Record<number, Feat[]>>({});
   const [subclasses, setSubclasses] = useState<Subclass[]>([]);
@@ -76,7 +101,6 @@ export function ClassDetailModal({ archetype, open, onClose, onEdit }: ClassDeta
 
     Promise.all([
       fetchSubclasses(archetype.id, archetype.ruleset).catch(() => []),
-      fetchSubclasses(archetype.id, 'HOMEBREW').catch(() => []),
       ...LEVELS_1_TO_20.map(async (lvl) => {
         const feats = await fetchProgressionFeats(archetype.id, lvl).catch(() => []);
         return { lvl, feats: feats || [] };
@@ -85,16 +109,15 @@ export function ClassDetailModal({ archetype, open, onClose, onEdit }: ClassDeta
       .then((results) => {
         if (!active) return;
         const srdSubs = (results[0] as Subclass[]) || [];
-        const hbSubs = (results[1] as Subclass[]) || [];
         const seenSubs = new Set<string>();
-        const mergedSubs = [...srdSubs, ...hbSubs].filter((s) => {
+        const mergedSubs = srdSubs.filter((s) => {
           if (!s?.id || seenSubs.has(s.id)) return false;
           seenSubs.add(s.id);
           return true;
         });
         setSubclasses(mergedSubs);
 
-        const levelEntries = results.slice(2) as Array<{ lvl: number; feats: Feat[] }>;
+        const levelEntries = results.slice(1) as Array<{ lvl: number; feats: Feat[] }>;
         for (const entry of levelEntries) {
           // Only keep features newly unlocked at this exact level compared to previous level
           const prevIds = new Set(
@@ -163,8 +186,31 @@ export function ClassDetailModal({ archetype, open, onClose, onEdit }: ClassDeta
                 {translateReferenceName(archetype.name)}
               </DialogTitle>
             </div>
-            <div className="flex items-center gap-2">
-              {archetype.ruleset === 'HOMEBREW' && onEdit && (
+            <div className="flex flex-wrap items-center gap-2">
+              {moderationStatus === 'PENDING' && onApprove && (
+                <Button
+                  size="sm"
+                  disabled={isModerating}
+                  onClick={onApprove}
+                  className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs shrink-0"
+                >
+                  <Check className="w-3.5 h-3.5 mr-1" />
+                  Aprovar
+                </Button>
+              )}
+              {moderationStatus === 'PENDING' && onReject && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={isModerating}
+                  onClick={onReject}
+                  className="border-red-600/40 text-red-300 hover:bg-red-950/40 text-xs shrink-0"
+                >
+                  <X className="w-3.5 h-3.5 mr-1" />
+                  Rejeitar
+                </Button>
+              )}
+              {(canEdit !== undefined ? canEdit && onEdit : archetype.ruleset === 'HOMEBREW' && onEdit) && onEdit && (
                 <Button
                   variant="outline"
                   size="sm"
@@ -177,6 +223,30 @@ export function ClassDetailModal({ archetype, open, onClose, onEdit }: ClassDeta
                   <Edit3 className="w-3.5 h-3.5 mr-1" />
                   Editar
                 </Button>
+              )}
+              {canDelete && onDelete && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    onClose();
+                    onDelete(archetype);
+                  }}
+                  className="border-red-600/40 text-red-300 hover:bg-red-950/40 text-xs shrink-0"
+                >
+                  <Trash2 className="w-3.5 h-3.5 mr-1" />
+                  Excluir
+                </Button>
+              )}
+              {moderationStatus && (
+                <Badge variant="outline" className="border-amber-500/40 text-amber-300 text-xs">
+                  {MODERATION_STATUS_LABELS[moderationStatus]}
+                </Badge>
+              )}
+              {moduleTag && (
+                <Badge variant="outline" className="border-sky-500/40 text-sky-300 text-xs">
+                  {moduleTag}
+                </Badge>
               )}
               <Badge
                 variant="outline"

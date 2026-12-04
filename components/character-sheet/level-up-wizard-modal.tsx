@@ -32,6 +32,8 @@ import {
   Subclass,
   Feat,
 } from '@/lib/api/encyclopedia';
+import { fetchTavernCatalog, useTavernCatalog } from '@/lib/api/taverns';
+import { TavernSelector } from '@/components/taverns/tavern-selector';
 import {
   Sparkles,
   Heart,
@@ -111,22 +113,38 @@ export function LevelUpWizardModal({ isOpen, onClose, character }: LevelUpWizard
   const levelUpMutation = useLevelUp(character.id);
   const rollHpMutation = useRollHitPoints();
 
+  const [selectedTavernIds, setSelectedTavernIds] = useState<string[]>([]);
+  const [tavernModuleTag, setTavernModuleTag] = useState('');
+
   const { data: srdClasses = [] } = useReferenceClasses(character.ruleset, isOpen);
-  const { data: homebrewClasses = [] } = useReferenceClasses('HOMEBREW', isOpen);
+  const { data: tavernClassEntries = [] } = useTavernCatalog(
+    {
+      tavernIds: selectedTavernIds,
+      category: 'archetypes',
+      moduleTag: tavernModuleTag.trim() || undefined,
+      limit: 100,
+    },
+    isOpen && selectedTavernIds.length > 0
+  );
 
   const allClasses = useMemo(() => {
     const seen = new Set<string>();
+    const tavernClasses = tavernClassEntries.map((entry) => ({
+      ...(entry.data as any),
+      id: entry.id,
+      ruleset: 'HOMEBREW',
+    }));
     const list = [
       ...(character.archetype ? [character.archetype] : []),
       ...srdClasses,
-      ...homebrewClasses,
+      ...tavernClasses,
     ];
     return list.filter((c) => {
       if (!c?.id || seen.has(c.id)) return false;
       seen.add(c.id);
       return true;
     });
-  }, [character.archetype, srdClasses, homebrewClasses]);
+  }, [character.archetype, srdClasses, tavernClassEntries]);
 
   // Sync selectedArchetypeId when character or modal opens
   useEffect(() => {
@@ -214,12 +232,26 @@ export function LevelUpWizardModal({ isOpen, onClose, character }: LevelUpWizard
 
     Promise.all([
       fetchSubclasses(selectedArchetypeId, character.ruleset).catch(() => []),
-      fetchSubclasses(selectedArchetypeId, 'HOMEBREW').catch(() => []),
+      selectedTavernIds.length > 0
+        ? fetchTavernCatalog({
+            tavernIds: selectedTavernIds,
+            category: 'subclasses',
+            moduleTag: tavernModuleTag.trim() || undefined,
+            limit: 100,
+          }).catch(() => [])
+        : Promise.resolve([]),
       fetchProgressionFeats(selectedArchetypeId, newClassLevel).catch(() => []),
-    ]).then(([srdSubs, hbSubs, progFeats]) => {
+    ]).then(([srdSubs, tavernSubEntries, progFeats]) => {
       if (!active) return;
+      const hbSubs: Subclass[] = tavernSubEntries
+        .map((entry) => ({
+          ...(entry.data as unknown as Subclass),
+          id: entry.id,
+          ruleset: 'HOMEBREW',
+        }))
+        .filter((s) => !s.archetypeId || s.archetypeId === selectedArchetypeId);
       const seen = new Set<string>();
-      const mergedSubs = [...(srdSubs || []), ...(hbSubs || [])].filter((s) => {
+      const mergedSubs = [...(srdSubs || []), ...hbSubs].filter((s) => {
         if (seen.has(s.id)) return false;
         seen.add(s.id);
         return true;
@@ -231,7 +263,7 @@ export function LevelUpWizardModal({ isOpen, onClose, character }: LevelUpWizard
     return () => {
       active = false;
     };
-  }, [selectedArchetypeId, newClassLevel, character.ruleset, isOpen]);
+  }, [selectedArchetypeId, newClassLevel, character.ruleset, isOpen, selectedTavernIds, tavernModuleTag]);
 
   // Load subclass progression features for the newly reached class level
   useEffect(() => {
@@ -261,11 +293,23 @@ export function LevelUpWizardModal({ isOpen, onClose, character }: LevelUpWizard
 
     Promise.all([
       fetchFeats({ ruleset: character.ruleset, limit: 100 }).catch(() => ({ items: [] })),
-      fetchFeats({ ruleset: 'HOMEBREW', limit: 100 }).catch(() => ({ items: [] })),
-    ]).then(([srdPage, hbPage]) => {
+      selectedTavernIds.length > 0
+        ? fetchTavernCatalog({
+            tavernIds: selectedTavernIds,
+            category: 'feats',
+            moduleTag: tavernModuleTag.trim() || undefined,
+            limit: 100,
+          }).catch(() => [])
+        : Promise.resolve([]),
+    ]).then(([srdPage, tavernFeatEntries]) => {
       if (!active) return;
+      const hbFeats: Feat[] = tavernFeatEntries.map((entry) => ({
+        ...(entry.data as unknown as Feat),
+        id: entry.id,
+        ruleset: 'HOMEBREW',
+      }));
       const seen = new Set<string>();
-      const available = [...(srdPage?.items || []), ...(hbPage?.items || [])].filter((f) => {
+      const available = [...(srdPage?.items || []), ...hbFeats].filter((f) => {
         if (!f?.id || seen.has(f.id) || ownedFeatIds.has(f.id)) return false;
         seen.add(f.id);
         const fType = f.featType || 'GENERAL';
@@ -280,7 +324,7 @@ export function LevelUpWizardModal({ isOpen, onClose, character }: LevelUpWizard
     return () => {
       active = false;
     };
-  }, [isOpen, isAsiLevel, character.ruleset, character.feats]);
+  }, [isOpen, isAsiLevel, character.ruleset, character.feats, selectedTavernIds, tavernModuleTag]);
 
   // Reset roll when changing target class
   const handleSelectArchetype = (archId: string) => {
@@ -537,6 +581,14 @@ export function LevelUpWizardModal({ isOpen, onClose, character }: LevelUpWizard
             Configure a classe, pontos de vida e aprimoramentos adquiridos neste nível.
           </DialogDescription>
         </DialogHeader>
+
+        <TavernSelector
+          compact
+          selectedTavernIds={selectedTavernIds}
+          onChange={setSelectedTavernIds}
+          moduleTag={tavernModuleTag}
+          onModuleTagChange={setTavernModuleTag}
+        />
 
         {/* Wizard Steps Tracker */}
         <div className="flex items-center justify-between border-b border-primary/10 pb-3 my-2 text-xs font-semibold">
