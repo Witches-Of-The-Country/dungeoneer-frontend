@@ -19,11 +19,33 @@ const fontMono = Fira_Code({
   variable: "--font-mono",
 });
 
+const appTitle = "Dungeoneer - Gerenciador de Campanhas e Fichas de D&D";
+const appDescription =
+  "Gerencie suas campanhas, NPCs e fichas de personagens de Dungeons & Dragons com facilidade.";
+
+export function resolveMetadataBase(appUrl = process.env.NEXT_PUBLIC_APP_URL): URL {
+  return new URL(appUrl || "https://dungeoneer.app");
+}
+
 export const metadata: Metadata = {
-  title: "Dungeoneer - Gerenciador de Campanhas e Fichas de D&D",
-  description: "Gerencie suas campanhas, NPCs e fichas de personagens de Dungeons & Dragons com facilidade.",
+  metadataBase: resolveMetadataBase(),
+  title: appTitle,
+  description: appDescription,
   icons: {
     icon: "/favicon.ico",
+  },
+  openGraph: {
+    title: appTitle,
+    description: appDescription,
+    url: "/",
+    siteName: "Dungeoneer",
+    locale: "pt_BR",
+    type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: appTitle,
+    description: appDescription,
   },
 };
 
