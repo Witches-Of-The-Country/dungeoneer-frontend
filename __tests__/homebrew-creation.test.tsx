@@ -74,43 +74,86 @@ vi.mock('@/lib/api/characters', () => ({
   }),
 }));
 
-vi.mock('@/lib/api/encyclopedia', () => ({
-  fetchFeats: vi.fn().mockResolvedValue({ items: [] }),
-  useInfiniteSpells: () => ({
-    data: {
-      pages: [
-        {
-          items: [
-            {
-              id: 'spell-1',
-              ruleset: 'HOMEBREW',
-              slug: 'raio-purpureo',
-              name: 'Raio Purpúreo',
-              nameEn: 'Purple Ray',
-              level: 3,
-              school: 'Evocação',
-              castingTime: '1 ação',
-              rangeArea: '18 metros',
-              components: 'V, S',
-              duration: 'Instantânea',
-              description: 'Dispara um feixe de energia púrpura.',
-              source: 'HOMEBREW',
-            },
-          ],
-          nextCursor: null,
-          hasNext: false,
-          pageSize: 1,
-        },
-      ],
-    },
-    isLoading: false,
-    isError: false,
-    fetchNextPage: vi.fn(),
-    hasNextPage: false,
-    isFetchingNextPage: false,
-    refetch: vi.fn(),
+vi.mock('@/lib/api/grimoire', () => ({
+  useStatusEffects: () => ({
+    data: [
+      { id: 'se-prone', name: 'Caído', nameEn: 'Prone', slug: 'prone', source: 'SRD' },
+      { id: 'se-paralyzed', name: 'Paralisado', nameEn: 'Paralyzed', slug: 'paralyzed', source: 'SRD' },
+    ],
   }),
 }));
+
+vi.mock('@/lib/api/encyclopedia', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/api/encyclopedia')>();
+  return {
+    ...actual,
+    fetchFeats: vi.fn().mockResolvedValue({ items: [] }),
+    useInfiniteSpells: () => ({
+      data: {
+        pages: [
+          {
+            items: [
+              {
+                id: 'spell-1',
+                ruleset: 'HOMEBREW',
+                slug: 'raio-purpureo',
+                name: 'Raio Purpúreo',
+                nameEn: 'Purple Ray',
+                level: 3,
+                school: 'Evocação',
+                castingTime: '1 ação',
+                rangeArea: '18 metros',
+                components: 'V, S',
+                duration: 'Instantânea',
+                description: 'Dispara um feixe de energia púrpura.',
+                source: 'HOMEBREW',
+                mechanicalProperties: {
+                  attackType: 'RANGED_SPELL',
+                  saveAbility: null,
+                  saveEffect: 'NONE',
+                  damageRolls: [
+                    {
+                      diceCount: 3,
+                      diceType: 'D8',
+                      damageType: 'FORCE',
+                      conditional: false,
+                      cantripScaling: false,
+                      upcastDicePerLevel: 1,
+                    },
+                  ],
+                  healingRolls: [],
+                  higherLevelsDescription: 'Aumenta em 1d8 por nível.',
+                },
+                statusEffects: [
+                  {
+                    id: 'sse-1',
+                    statusEffectId: 'se-prone',
+                    slug: 'prone',
+                    name: 'Caído',
+                    nameEn: 'Prone',
+                    description: 'Cai no chão.',
+                    triggerType: 'ON_HIT',
+                    durationRounds: 1,
+                    repeatSaveEndOfTurn: false,
+                  },
+                ],
+              },
+            ],
+            nextCursor: null,
+            hasNext: false,
+            pageSize: 1,
+          },
+        ],
+      },
+      isLoading: false,
+      isError: false,
+      fetchNextPage: vi.fn(),
+      hasNextPage: false,
+      isFetchingNextPage: false,
+      refetch: vi.fn(),
+    }),
+  };
+});
 
 function renderWithQueryClient(ui: React.ReactElement) {
   const queryClient = new QueryClient({
@@ -448,5 +491,97 @@ describe('Homebrew UI & Role Gating Integration Tests', () => {
         })
       );
     });
+  });
+
+  it('toggles cantrip progression vs leveled upcast controls and submits typed SpellMechanics + statusEffects', async () => {
+    mockUseAuth.mockReturnValue({
+      isDM: true,
+      user: { id: 'dm-user-1', roles: ['DUNGEON_MASTER'] },
+      token: 'jwt-token-dm',
+    });
+    mockMutateAsync.mockResolvedValueOnce({ id: 'new-spell-id' });
+
+    renderWithQueryClient(<SpellsPage />);
+    fireEvent.click(screen.getByTestId('create-homebrew-button'));
+
+    // Default level is 1: should show Upcast and hide Cantrip progression
+    fireEvent.click(screen.getByText('Adicionar Dano'));
+    expect(screen.getByText('Em Níveis Superiores (Upcast)')).toBeInTheDocument();
+    expect(screen.queryByText('Progressão de Truque (níveis 5, 11 e 17)')).not.toBeInTheDocument();
+
+    // Switch to level 0 (Truque): should show Cantrip progression and hide Upcast textarea
+    const levelSelect = screen.getByDisplayValue('1º Círculo');
+    fireEvent.change(levelSelect, { target: { value: '0' } });
+    expect(screen.getByText('Progressão de Truque (níveis 5, 11 e 17)')).toBeInTheDocument();
+    expect(screen.queryByText('Em Níveis Superiores (Upcast)')).not.toBeInTheDocument();
+
+    // Switch back to level 1, add THP roll, attach status effect targeting SELF, and submit
+    fireEvent.change(levelSelect, { target: { value: '1' } });
+    fireEvent.click(screen.getByText('Adicionar THP'));
+    fireEvent.change(screen.getByLabelText('Adicionar Efeito de Status'), {
+      target: { value: 'se-prone' },
+    });
+    fireEvent.change(screen.getByLabelText('Aplicar Caído em'), {
+      target: { value: 'SELF' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('Ex: Raio Purpúreo'), {
+      target: { value: 'Explosão Ígnea' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('Insira detalhes e mecânicas...'), {
+      target: { value: 'Explode em chamas.' },
+    });
+
+    fireEvent.click(screen.getByText('Salvar Homebrew'));
+
+    await waitFor(() => {
+      expect(mockMutateAsync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'Explosão Ígnea',
+          mechanicalProperties: expect.objectContaining({
+            damageRolls: [
+              expect.objectContaining({
+                diceCount: 1,
+                diceType: 'D8',
+                damageType: 'FORCE',
+              }),
+            ],
+            tempHpRolls: [
+              expect.objectContaining({
+                diceCount: 1,
+                diceType: 'D4',
+                flatBonus: 4,
+              }),
+            ],
+          }),
+          statusEffects: [
+            expect.objectContaining({
+              statusEffectId: 'se-prone',
+              triggerType: 'ON_FAILED_SAVE',
+              targetType: 'SELF',
+            }),
+          ],
+        })
+      );
+    });
+  });
+
+  it('renders damage dice and status effect badges on encyclopedia spell cards and detail modal', () => {
+    mockUseAuth.mockReturnValue({
+      isDM: true,
+      user: { id: 'dm-user-1', roles: ['DUNGEON_MASTER'] },
+      token: 'jwt-token-dm',
+    });
+
+    renderWithQueryClient(<SpellsPage />);
+
+    // Card shows damage summary and status effect badge
+    expect(screen.getByText('3d8 FORCE')).toBeInTheDocument();
+    expect(screen.getByText('Caído')).toBeInTheDocument();
+
+    // Open detail modal
+    fireEvent.click(screen.getByText('Raio Purpúreo'));
+    expect(screen.getByText('Mecânicas da Magia')).toBeInTheDocument();
+    expect(screen.getAllByText(/3d8 FORCE/i).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('Aumenta em 1d8 por nível.')).toBeInTheDocument();
   });
 });

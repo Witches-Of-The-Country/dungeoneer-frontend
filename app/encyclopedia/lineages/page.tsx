@@ -11,6 +11,7 @@ import { ReferenceCardSkeleton } from '@/components/encyclopedia/reference-card-
 import { EmptySearchResults } from '@/components/encyclopedia/empty-search-results';
 import { LineageDetailModal } from '@/components/encyclopedia/lineage-detail-modal';
 import { Button } from '@/components/ui/button';
+import { formatSpeed } from '@/lib/utils';
 
 const RULESETS = [
   { value: 'ALL', label: 'Todos os Conjuntos' },
@@ -144,7 +145,7 @@ export default function LineagesPage() {
                 onClick={() => setSelectedLineage(lineage)}
                 description={lineage.description}
                 metaFields={[
-                  { label: 'Deslocamento', value: `${lineage.speed} m` },
+                  { label: 'Deslocamento', value: formatSpeed(lineage.speed) },
                   { label: 'Tamanho', value: lineage.size },
                   { label: 'Origem', value: lineage.source },
                 ]}

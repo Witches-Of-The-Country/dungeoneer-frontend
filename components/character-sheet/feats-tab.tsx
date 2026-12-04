@@ -1,13 +1,16 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { CharacterResponse, CharacterFeat, useManageInventory } from '@/lib/api/characters';
+import { Accordion } from '@/components/ui/accordion';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Award, Zap, Info } from 'lucide-react';
 import { toast } from 'sonner';
 import { FeatDetailModal } from '@/components/encyclopedia/feat-detail-modal';
+
+const FEAT_GROUP_ORDER = ['CLASS', 'SUBCLASS', 'LINEAGE', 'ORIGIN', 'GENERAL', 'HOMEBREW', 'OTHER'];
 
 interface FeatsTabProps {
   character: CharacterResponse;
@@ -74,6 +77,38 @@ export function FeatsTab({ character }: FeatsTabProps) {
     return null;
   };
 
+  const getFeatGroup = (feat: CharacterFeat): { key: string; label: string } => {
+    const src = (feat.source || '').toUpperCase();
+    const ft = (feat.featType || '').toUpperCase();
+    if (ft === 'SUBCLASS' || src.includes('SUBCLASS')) return { key: 'SUBCLASS', label: 'Subclasse' };
+    if (ft === 'CLASS' || src.includes('CLASS')) return { key: 'CLASS', label: 'Classe' };
+    if (ft === 'LINEAGE' || src.includes('LINEAGE')) return { key: 'LINEAGE', label: 'Linhagem' };
+    if (ft === 'ORIGIN' || src.includes('ORIGIN')) return { key: 'ORIGIN', label: 'Origem' };
+    if (ft === 'GENERAL' || ft === 'LEVEL' || ft === 'ASI') {
+      return { key: 'GENERAL', label: 'Talentos Gerais / de Nível' };
+    }
+    if (src === 'HOMEBREW' || ft === 'HOMEBREW') return { key: 'HOMEBREW', label: 'Homebrew' };
+    return { key: 'OTHER', label: 'Outros' };
+  };
+
+  const groupedFeats = useMemo(() => {
+    const groups = new Map<string, { key: string; label: string; items: CharacterFeat[] }>();
+    feats.forEach((feat) => {
+      const g = getFeatGroup(feat);
+      const existing = groups.get(g.key);
+      if (existing) {
+        existing.items.push(feat);
+      } else {
+        groups.set(g.key, { key: g.key, label: g.label, items: [feat] });
+      }
+    });
+    return Array.from(groups.values()).sort((a, b) => {
+      const ia = FEAT_GROUP_ORDER.indexOf(a.key);
+      const ib = FEAT_GROUP_ORDER.indexOf(b.key);
+      return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
+    });
+  }, [feats]);
+
   return (
     <div className="space-y-4">
       {feats.length === 0 ? (
@@ -83,8 +118,11 @@ export function FeatsTab({ character }: FeatsTabProps) {
           </CardContent>
         </Card>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {feats.map((feat) => {
+        <div className="space-y-3">
+          {groupedFeats.map((group) => (
+            <Accordion key={group.key} title={group.label} count={group.items.length}>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {group.items.map((feat) => {
             const hasCharges = feat.maxCharges !== null && feat.maxCharges !== undefined && feat.maxCharges > 0;
             const shortRecovery = feat.shortRestRecoveryType ?? feat.mechanicalEffects?.shortRestRecoveryType;
             const shortFixed = feat.shortRestRecoveryFixed ?? feat.mechanicalEffects?.shortRestRecoveryFixed;
@@ -173,6 +211,9 @@ export function FeatsTab({ character }: FeatsTabProps) {
               </Card>
             );
           })}
+              </div>
+            </Accordion>
+          ))}
         </div>
       )}
 

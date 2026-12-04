@@ -8,6 +8,118 @@ export interface CursorPageResponse<T> {
   pageSize: number;
 }
 
+export interface SpellDamageRoll {
+  diceCount: number;
+  diceType: string;
+  damageType: string;
+  conditional: boolean;
+  conditionNote?: string | null;
+  cantripScaling: boolean;
+  upcastDicePerLevel: number;
+  damageTypeOptions?: string[];
+}
+
+export interface SpellHealingRoll {
+  diceCount: number;
+  diceType: string;
+  flatBonus: number;
+  addSpellcastingMod: boolean;
+  upcastDicePerLevel: number;
+  upcastFlatPerLevel?: number;
+}
+
+export interface SpellMechanics {
+  attackType: 'NONE' | 'MELEE_SPELL' | 'RANGED_SPELL';
+  saveAbility?: string | null;
+  saveEffect: 'NONE' | 'HALF' | 'NEGATES';
+  damageRolls: SpellDamageRoll[];
+  healingRolls: SpellHealingRoll[];
+  tempHpRolls: SpellHealingRoll[];
+  higherLevelsDescription?: string | null;
+}
+
+export interface SpellStatusEffectSummary {
+  id: string;
+  statusEffectId: string;
+  slug: string;
+  name: string;
+  nameEn: string;
+  description: string;
+  triggerType: string;
+  saveAbility?: string | null;
+  durationRounds?: number | null;
+  repeatSaveEndOfTurn: boolean;
+  targetType?: 'TARGET' | 'SELF' | string;
+}
+
+export function normalizeDiceType(diceType: unknown): string {
+  if (typeof diceType === 'number') {
+    return `D${diceType}`;
+  }
+  if (typeof diceType === 'string') {
+    const trimmed = diceType.trim().toUpperCase();
+    if (/^\d+$/.test(trimmed)) return `D${trimmed}`;
+    if (trimmed) return trimmed;
+  }
+  return 'D6';
+}
+
+export function parseSpellMechanics(raw: unknown): SpellMechanics {
+  let obj: Record<string, any> = {};
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') obj = parsed;
+    } catch {
+      obj = {};
+    }
+  } else if (raw && typeof raw === 'object') {
+    obj = raw as Record<string, any>;
+  }
+
+  const damageRolls: SpellDamageRoll[] = Array.isArray(obj.damageRolls)
+    ? obj.damageRolls.map((r: any) => ({
+        diceCount: Math.max(1, Number(r?.diceCount) || 1),
+        diceType: normalizeDiceType(r?.diceType),
+        damageType: String(r?.damageType || 'FIRE').toUpperCase(),
+        conditional: Boolean(r?.conditional),
+        conditionNote: r?.conditionNote ?? null,
+        cantripScaling: Boolean(r?.cantripScaling),
+        upcastDicePerLevel: Math.max(0, Number(r?.upcastDicePerLevel) || 0),
+      }))
+    : [];
+
+  const healingRolls: SpellHealingRoll[] = Array.isArray(obj.healingRolls)
+    ? obj.healingRolls.map((r: any) => ({
+        diceCount: Math.max(1, Number(r?.diceCount) || 1),
+        diceType: normalizeDiceType(r?.diceType),
+        flatBonus: Number(r?.flatBonus) || 0,
+        addSpellcastingMod: Boolean(r?.addSpellcastingMod),
+        upcastDicePerLevel: Math.max(0, Number(r?.upcastDicePerLevel) || 0),
+      }))
+    : [];
+
+  const tempHpRolls: SpellHealingRoll[] = Array.isArray(obj.tempHpRolls)
+    ? obj.tempHpRolls.map((r: any) => ({
+        diceCount: Math.max(1, Number(r?.diceCount) || 1),
+        diceType: normalizeDiceType(r?.diceType),
+        flatBonus: Number(r?.flatBonus) || 0,
+        addSpellcastingMod: Boolean(r?.addSpellcastingMod),
+        upcastDicePerLevel: Math.max(0, Number(r?.upcastDicePerLevel) || 0),
+      }))
+    : [];
+
+  return {
+    attackType: obj.attackType || 'NONE',
+    saveAbility: obj.saveAbility ?? null,
+    saveEffect: obj.saveEffect || 'NONE',
+    damageRolls,
+    healingRolls,
+    tempHpRolls,
+    higherLevelsDescription: obj.higherLevelsDescription ?? null,
+  };
+}
+
 export interface Spell {
   id: string;
   ruleset: string;
@@ -22,6 +134,8 @@ export interface Spell {
   duration: string;
   description: string;
   source: string;
+  mechanicalProperties?: SpellMechanics;
+  statusEffects?: SpellStatusEffectSummary[];
 }
 
 export interface AbilityBonusChoice {

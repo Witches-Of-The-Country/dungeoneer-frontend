@@ -10,8 +10,8 @@ import {
 } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Wand2, Clock, MapPin, Sparkles, BookOpen, Edit3 } from 'lucide-react';
-import { Spell } from '@/lib/api/encyclopedia';
+import { Wand2, Clock, MapPin, Sparkles, BookOpen, Edit3, Flame, Heart, ShieldAlert } from 'lucide-react';
+import { Spell, parseSpellMechanics } from '@/lib/api/encyclopedia';
 
 export interface SpellDetailModalProps {
   spell: Spell | null;
@@ -32,7 +32,29 @@ export function SpellDetailModal({ spell, open, onClose, onEdit }: SpellDetailMo
     return `${spell.level}º Círculo de ${spell.school}`;
   };
 
-  const mech: any = (spell as any).mechanicalProperties || {};
+  const mech = parseSpellMechanics(spell.mechanicalProperties);
+  const statusEffects = spell.statusEffects || [];
+  const hasMechanics =
+    mech.attackType !== 'NONE' ||
+    Boolean(mech.saveAbility) ||
+    mech.damageRolls.length > 0 ||
+    mech.healingRolls.length > 0 ||
+    mech.tempHpRolls.length > 0 ||
+    Boolean(mech.higherLevelsDescription) ||
+    statusEffects.length > 0;
+
+  const formatDiceLabel = (diceType: string) => diceType.toLowerCase();
+
+  const attackTypeLabels: Record<string, string> = {
+    MELEE_SPELL: 'Ataque Corpo a Corpo com Magia',
+    RANGED_SPELL: 'Ataque à Distância com Magia',
+  };
+
+  const triggerLabels: Record<string, string> = {
+    ON_FAILED_SAVE: 'Se falhar na salvaguarda',
+    ON_HIT: 'Ao acertar',
+    AUTOMATIC: 'Automático',
+  };
 
   return (
     <Dialog open={open} onOpenChange={(val) => !val && onClose()}>
@@ -115,23 +137,121 @@ export function SpellDetailModal({ spell, open, onClose, onEdit }: SpellDetailMo
             </div>
           </div>
 
-          {/* Mechanical / Upcast Notes if present */}
-          {mech && (mech.higherLevelsDescription || mech.damageRolls) && (
-            <div className="p-3 bg-slate-900/90 rounded border border-amber-900/30 space-y-2 text-xs">
+          {/* Mechanical / Upcast / Status Effects if present */}
+          {hasMechanics && (
+            <div className="p-3 bg-slate-900/90 rounded border border-amber-900/30 space-y-2.5 text-xs">
               <span className="font-semibold text-amber-400 uppercase tracking-wider block flex items-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                Mecânicas em Círculos Superiores
+                Mecânicas da Magia
               </span>
-              {mech.damageRolls && (
-                <div className="flex gap-2">
-                  <span className="text-slate-400">Dano Base:</span>
-                  <span className="font-bold text-amber-300 font-mono">
-                    {mech.damageRolls.map((d: any) => `${d.diceFormula || `${d.diceCount}d${d.diceType}`} (${d.damageType})`).join(' + ')}
-                  </span>
+
+              {(mech.attackType !== 'NONE' || mech.saveAbility) && (
+                <div className="flex flex-wrap gap-2 text-slate-300">
+                  {mech.attackType !== 'NONE' && (
+                    <Badge variant="outline" className="border-amber-500/30 text-amber-200 text-[11px]">
+                      {attackTypeLabels[mech.attackType] || mech.attackType}
+                    </Badge>
+                  )}
+                  {mech.saveAbility && (
+                    <Badge variant="outline" className="border-sky-500/30 text-sky-200 text-[11px]">
+                      Salvaguarda: {mech.saveAbility}
+                      {mech.saveEffect === 'HALF' ? ' (Metade)' : mech.saveEffect === 'NEGATES' ? ' (Anula)' : ''}
+                    </Badge>
+                  )}
                 </div>
               )}
+
+              {mech.damageRolls.length > 0 && (
+                <div className="space-y-1">
+                  <span className="text-slate-400 flex items-center gap-1">
+                    <Flame className="w-3.5 h-3.5 text-orange-400" /> Dano Base:
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {mech.damageRolls.map((d, idx) => (
+                      <Badge
+                        key={idx}
+                        className="bg-red-950/60 text-red-200 border border-red-700/40 font-mono text-[11px]"
+                      >
+                        {d.diceCount}
+                        {formatDiceLabel(d.diceType)} {d.damageType}
+                        {d.cantripScaling ? ' • Truque (5/11/17)' : ''}
+                        {d.upcastDicePerLevel > 0 ? ` • +${d.upcastDicePerLevel}${formatDiceLabel(d.diceType)}/nível` : ''}
+                        {d.conditional && d.conditionNote ? ` (${d.conditionNote})` : ''}
+                      </Badge>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {mech.healingRolls.length > 0 && (
+                <div className="space-y-1">
+                  <span className="text-slate-400 flex items-center gap-1">
+                    <Heart className="w-3.5 h-3.5 text-emerald-400" /> Cura Base:
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {mech.healingRolls.map((h, idx) => (
+                      <Badge
+                        key={idx}
+                        className="bg-emerald-950/60 text-emerald-200 border border-emerald-700/40 font-mono text-[11px]"
+                      >
+                        {h.diceCount}
+                        {formatDiceLabel(h.diceType)}
+                        {h.addSpellcastingMod ? ' + Mod' : ''}
+                        {h.flatBonus ? ` + ${h.flatBonus}` : ''}
+                        {h.upcastDicePerLevel > 0 ? ` • +${h.upcastDicePerLevel}${formatDiceLabel(h.diceType)}/nível` : ''}
+                      </Badge>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {mech.tempHpRolls.length > 0 && (
+                <div className="space-y-1">
+                  <span className="text-slate-400 flex items-center gap-1">
+                    <Heart className="w-3.5 h-3.5 text-cyan-400" /> PV Temporários (THP):
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {mech.tempHpRolls.map((t, idx) => (
+                      <Badge
+                        key={idx}
+                        className="bg-cyan-950/60 text-cyan-200 border border-cyan-700/40 font-mono text-[11px]"
+                      >
+                        {t.diceCount}
+                        {formatDiceLabel(t.diceType)}
+                        {t.addSpellcastingMod ? ' + Mod' : ''}
+                        {t.flatBonus ? ` + ${t.flatBonus}` : ''}
+                        {t.upcastDicePerLevel > 0 ? ` • +${t.upcastDicePerLevel}${formatDiceLabel(t.diceType)}/nível` : ''}
+                      </Badge>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {statusEffects.length > 0 && (
+                <div className="space-y-1">
+                  <span className="text-slate-400 flex items-center gap-1">
+                    <ShieldAlert className="w-3.5 h-3.5 text-purple-400" /> Efeitos de Status:
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {statusEffects.map((se) => (
+                      <Badge
+                        key={se.id || se.statusEffectId}
+                        className="bg-purple-950/60 text-purple-200 border border-purple-700/40 text-[11px]"
+                        title={se.description}
+                      >
+                        {se.name}
+                        {se.targetType === 'SELF' ? ' • Si Próprio' : ' • Alvo'}
+                        {se.triggerType ? ` (${triggerLabels[se.triggerType] || se.triggerType})` : ''}
+                        {se.durationRounds ? ` • ${se.durationRounds} rod.` : ''}
+                      </Badge>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {mech.higherLevelsDescription && (
-                <p className="text-slate-300 leading-relaxed">
+                <p className="text-slate-300 leading-relaxed pt-1 border-t border-slate-800/80">
+                  <span className="font-semibold text-amber-300">Em Níveis Superiores: </span>
                   {mech.higherLevelsDescription}
                 </p>
               )}

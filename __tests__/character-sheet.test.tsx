@@ -172,7 +172,7 @@ describe('TP-02: 8-Tab Character Sheet View (/characters/[id])', () => {
         '/api/characters/char-101',
         expect.objectContaining({
           method: 'PUT',
-          body: expect.stringContaining('"hitPointsCurrent":19'),
+          body: expect.stringContaining('"hitPointsCurrent":21'),
         })
       );
     });
@@ -255,5 +255,90 @@ describe('TP-02: 8-Tab Character Sheet View (/characters/[id])', () => {
     // Talentos tab is active
     fireEvent.click(screen.getByRole('tab', { name: 'Talentos' }));
     expect(screen.getByText('Nenhum talento ou habilidade de classe registrado.')).toBeInTheDocument();
+  });
+
+  it('TR-01, TR-02, TR-03, TR-06, TE-01: handles THP overwrite/validation, formatSpeed, encumbrance banner, and clickable Ability/Save/Skill check modals', async () => {
+    const { formatSpeed } = await import('@/lib/utils');
+    expect(formatSpeed(25)).toBe('7,5m (25 pés)');
+    expect(formatSpeed(30)).toBe('9m (30 pés)');
+    expect(formatSpeed(35)).toBe('10,5m (35 pés)');
+    expect(formatSpeed(40)).toBe('12m (40 pés)');
+    expect(formatSpeed(0)).toBe('9m (30 pés)');
+    expect(formatSpeed(null)).toBe('9m (30 pés)');
+
+    const encumberedChar = {
+      ...mockCharacter,
+      carriedWeightKg: 30,
+      carryingCapacityKg: 75,
+      encumbranceStatus: 'ENCUMBERED',
+      effectiveSpeed: 20,
+    };
+
+    const apiFetchSpy = vi
+      .spyOn(apiClient, 'apiFetch')
+      .mockImplementation(async (endpoint: string, options?: apiClient.ApiRequestOptions) => {
+        if (endpoint === '/api/characters/char-101' && (!options?.method || options.method === 'GET')) {
+          return encumberedChar;
+        }
+        if (endpoint === '/api/characters/char-101' && options?.method === 'PUT') {
+          const body = JSON.parse(String(options.body));
+          return { ...encumberedChar, ...body };
+        }
+        if (endpoint === '/api/characters/char-101/notes') {
+          return [];
+        }
+        return undefined;
+      });
+
+    renderWithQuery(<CharacterSheetPage />);
+
+    expect(await screen.findByText('Legolas Folha Verde')).toBeInTheDocument();
+    expect(screen.getByTestId('sheet-speed')).toHaveTextContent('6m (20 pés)');
+    expect(screen.getByTestId('encumbrance-warning-banner')).toHaveTextContent('Sobrecarregado');
+
+    // TE-01: Negative or empty THP disables button
+    const thpInput = screen.getByTestId('input-temp-hp');
+    const thpBtn = screen.getByTestId('btn-apply-temp-hp');
+    expect(thpBtn).toBeDisabled();
+
+    fireEvent.change(thpInput, { target: { value: '-3' } });
+    expect(thpBtn).toBeDisabled();
+
+    // TR-01: Valid THP dispatches PUT with hitPointsTemp
+    fireEvent.change(thpInput, { target: { value: '8' } });
+    expect(thpBtn).not.toBeDisabled();
+    fireEvent.click(thpBtn);
+
+    await waitFor(() => {
+      expect(apiFetchSpy).toHaveBeenCalledWith(
+        '/api/characters/char-101',
+        expect.objectContaining({
+          method: 'PUT',
+          body: expect.stringContaining('"hitPointsTemp":8'),
+        })
+      );
+    });
+
+    // TR-03: Click Saving Throw row opens Check modal
+    fireEvent.click(screen.getByTestId('save-row-dexterity'));
+    expect(await screen.findByText('Resistência de Destreza')).toBeInTheDocument();
+    expect(screen.getByText('Teste de Resistência')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Rolar d20/i }));
+    expect(screen.getByTestId('check-roll-total').textContent).not.toBe('-');
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+
+    // Cross-tab encumbrance banner persists on Atributos & Perícias tabs
+    fireEvent.click(screen.getByRole('tab', { name: 'Atributos' }));
+    expect(screen.getByTestId('encumbrance-warning-banner')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('sheet-ability-card-strength'));
+    expect(await screen.findByText('Teste de Força')).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Perícias' }));
+    expect(screen.getByTestId('encumbrance-warning-banner')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('skill-row-stealth'));
+    expect(await screen.findByText('Perícia: Furtividade')).toBeInTheDocument();
   });
 });

@@ -121,7 +121,17 @@ function getCookie(name: string): string | null {
   return match ? decodeURIComponent(match[1]) : null;
 }
 
+let tokenProvider: (() => string | null) | null = null;
+
+export function setTokenProvider(provider: () => string | null) {
+  tokenProvider = provider;
+}
+
 export function getStoredToken(): string | null {
+  if (tokenProvider) {
+    const token = tokenProvider();
+    if (token) return token;
+  }
   if (typeof window === 'undefined') return null;
   try {
     return (
@@ -168,6 +178,7 @@ export async function apiFetch<T = unknown>(
   let response: Response;
   try {
     response = await fetch(url, {
+      credentials: 'include',
       ...rest,
       headers: requestHeaders,
     });
@@ -223,13 +234,22 @@ export async function apiFetch<T = unknown>(
           window.localStorage.removeItem('dungeoneer_token');
           window.localStorage.removeItem(AUTH_USER_KEY);
           window.localStorage.removeItem('dungeoneer_user');
-          document.cookie = `${AUTH_TOKEN_KEY}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; SameSite=Lax`;
           document.cookie = `dungeoneer_token=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; SameSite=Lax`;
           document.cookie = `${AUTH_USER_KEY}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; SameSite=Lax`;
           document.cookie = `dungeoneer_user=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; SameSite=Lax`;
           window.dispatchEvent(new Event('auth-state-change'));
         } catch {
           // ignore storage errors
+        }
+        try {
+          const logoutUrl = API_BASE_URL ? `${API_BASE_URL}/api/auth/logout` : '/api/auth/logout';
+          void fetch(logoutUrl, {
+            method: 'POST',
+            credentials: 'include',
+            keepalive: true,
+          }).catch(() => {});
+        } catch {
+          // ignore network errors
         }
         if (
           !window.location.pathname.startsWith('/login') &&

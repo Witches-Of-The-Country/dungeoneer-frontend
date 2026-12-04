@@ -1,6 +1,15 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from './client';
-import { Spell, Feat, Item, ArchetypeSummary, LineageSummary, Subclass } from './encyclopedia';
+import { Spell, SpellMechanics, Feat, Item, ArchetypeSummary, LineageSummary, Subclass } from './encyclopedia';
+
+export interface SpellStatusEffectPayload {
+  statusEffectId: string;
+  triggerType?: string;
+  saveAbility?: string;
+  durationRounds?: number;
+  repeatSaveEndOfTurn?: boolean;
+  targetType?: 'TARGET' | 'SELF' | string;
+}
 
 export interface CreateHomebrewSpellPayload {
   name: string;
@@ -12,7 +21,8 @@ export interface CreateHomebrewSpellPayload {
   components?: string;
   duration?: string;
   description: string;
-  mechanicalProperties?: ItemMechanicalPropertiesPayload | Record<string, unknown>;
+  mechanicalProperties?: Partial<SpellMechanics>;
+  statusEffects?: SpellStatusEffectPayload[];
 }
 
 export interface AbilityBonusChoicePayload {

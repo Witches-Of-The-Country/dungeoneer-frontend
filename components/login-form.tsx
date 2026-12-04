@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useState, useEffect, useRef } from "react";
+import { useSearchParams } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
@@ -25,7 +25,7 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
-import { login } from "@/lib/api/auth";
+import { login, navigateTo } from "@/lib/api/auth";
 import { useAuth } from "@/lib/hooks/use-auth";
 
 export const loginSchema = z.object({
@@ -39,8 +39,11 @@ export function LoginForm() {
   const [showPassword, setShowPassword] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const router = useRouter();
-  const { isAuthenticated, isLoading } = useAuth();
+  const searchParams = useSearchParams();
+  const redirectTarget = searchParams.get("redirect");
+  const { isAuthenticated, isLoading, logout } = useAuth();
+  const hasCleanedStaleSessionRef = useRef(false);
+  const isSubmittingRef = useRef(false);
 
   const form = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
@@ -51,20 +54,39 @@ export function LoginForm() {
   });
 
   useEffect(() => {
-    if (!isLoading && isAuthenticated) {
-      router.replace("/characters");
+    // If redirected by middleware due to an invalid/missing cookie,
+    // clear any stale in-memory/localStorage session once on initial mount
+    // to prevent infinite bounce loop while avoiding logging out a newly authenticated user.
+    if (redirectTarget && !hasCleanedStaleSessionRef.current) {
+      hasCleanedStaleSessionRef.current = true;
+      if (isAuthenticated) {
+        void logout();
+      }
+      return;
     }
-  }, [isAuthenticated, isLoading, router]);
+
+    // Only auto-redirect if the user navigated to /login directly without a redirect parameter
+    // and is not actively submitting the login form.
+    if (!redirectTarget && !isLoading && isAuthenticated && !isSubmittingRef.current) {
+      navigateTo("/characters");
+    }
+  }, [isAuthenticated, isLoading, redirectTarget, logout]);
 
   async function onSubmit(values: LoginFormValues) {
     setErrorMessage(null);
     setLoading(true);
+    isSubmittingRef.current = true;
 
     try {
       await login(values);
       toast.success("Bem-vindo de volta à Guilda!");
-      router.push("/characters");
+      const safeTarget =
+        redirectTarget && redirectTarget.startsWith("/") && !redirectTarget.startsWith("//")
+          ? redirectTarget
+          : "/characters";
+      navigateTo(safeTarget);
     } catch (err: unknown) {
+      isSubmittingRef.current = false;
       if (err instanceof Error) {
         setErrorMessage(err.message);
       } else {

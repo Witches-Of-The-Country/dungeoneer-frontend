@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { formatSpeed } from '@/lib/utils';
 import { X, Sparkles, AlertCircle, Loader2, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -29,7 +30,8 @@ import {
   ChargeRecoveryType,
 } from '@/lib/api/homebrew';
 import { useReferenceClasses } from '@/lib/api/characters';
-import { fetchFeats, Feat } from '@/lib/api/encyclopedia';
+import { fetchFeats, Feat, parseSpellMechanics } from '@/lib/api/encyclopedia';
+import { useStatusEffects } from '@/lib/api/grimoire';
 
 export type HomebrewCategory =
   | 'spells'
@@ -91,6 +93,25 @@ export interface DamageRollDraft {
   bonusModifier?: number;
   conditional: boolean;
   conditionNote: string;
+  cantripScaling?: boolean;
+  upcastDicePerLevel?: number;
+}
+
+export interface SpellHealingRollDraft {
+  diceCount: number;
+  diceType: number;
+  flatBonus: number;
+  addSpellcastingMod: boolean;
+  upcastDicePerLevel: number;
+}
+
+export interface SpellStatusEffectDraft {
+  statusEffectId: string;
+  triggerType: string;
+  saveAbility: string;
+  durationRounds: number | '';
+  repeatSaveEndOfTurn: boolean;
+  targetType: 'TARGET' | 'SELF';
 }
 
 export interface PrerequisiteDraft {
@@ -224,6 +245,115 @@ export function CreateHomebrewDialog({
           setFeatLongRestRecoveryFixed(featMechanics.longRestRecoveryFixed || 1);
         }
       }
+
+      if (category === 'spells' || editEntity.level !== undefined) {
+        const ct = String(editEntity.castingTime || '1 ação');
+        const ctMatch = ct.match(/^(\d+)\s+([^—]+)(?:\s*—\s*(.+))?$/);
+        if (ctMatch) {
+          setCastingTimeValue(Math.max(1, parseInt(ctMatch[1], 10)));
+          setCastingTimeUnit(ctMatch[2].trim());
+          setCastingTimeReactionTrigger(ctMatch[3]?.trim() || '');
+        }
+
+        const ra = String(editEntity.rangeArea || '18 metros');
+        if (ra === 'Pessoal') {
+          setRangeType('SELF');
+        } else if (ra === 'Toque') {
+          setRangeType('TOUCH');
+        } else if (ra === 'Linha de Visão') {
+          setRangeType('SIGHT');
+        } else {
+          setRangeType('DISTANCE');
+          const rMatch = ra.match(/^(\d+)\s+(.+)$/);
+          if (rMatch) {
+            setRangeValue(Math.max(1, parseInt(rMatch[1], 10)));
+            setRangeUnit(rMatch[2].trim());
+          }
+        }
+
+        const comps = String(editEntity.components || 'V, S');
+        setCompV(/\bV\b/.test(comps));
+        setCompS(/\bS\b/.test(comps));
+        const mMatch = comps.match(/\bM\s*\(([^)]+)\)/);
+        setCompM(/\bM\b/.test(comps));
+        setCompMDescription(mMatch ? mMatch[1].trim() : '');
+
+        const dur = String(editEntity.duration || 'Instantânea');
+        if (dur.toLowerCase().startsWith('instant')) {
+          setDurationIsInstant(true);
+          setDurationConcentration(false);
+        } else {
+          setDurationIsInstant(false);
+          const isConc = dur.toLowerCase().includes('concentração');
+          setDurationConcentration(isConc);
+          const cleanedDur = dur.replace(/^Concentração,\s*até\s*/i, '').trim();
+          const dMatch = cleanedDur.match(/^(\d+)\s+(.+)$/);
+          if (dMatch) {
+            setDurationValue(Math.max(1, parseInt(dMatch[1], 10)));
+            setDurationUnit(dMatch[2].trim());
+          }
+        }
+
+        const parsedMech = parseSpellMechanics(editEntity.mechanicalProperties);
+        setSpellAttackType(parsedMech.attackType || 'NONE');
+        setSpellSaveAbility(parsedMech.saveAbility || '');
+        setSpellSaveEffect(parsedMech.saveEffect || 'NONE');
+        setSpellHigherLevelsDescription(parsedMech.higherLevelsDescription || '');
+        setSpellDamageRolls(
+          parsedMech.damageRolls.map((r) => ({
+            diceCount: r.diceCount,
+            diceType: parseInt(r.diceType.replace(/\D/g, ''), 10) || 6,
+            damageType: r.damageType,
+            bonusModifier: 0,
+            conditional: r.conditional,
+            conditionNote: r.conditionNote || '',
+            cantripScaling: r.cantripScaling,
+            upcastDicePerLevel: r.upcastDicePerLevel,
+          }))
+        );
+        setSpellHealingRolls(
+          parsedMech.healingRolls.map((h) => ({
+            diceCount: h.diceCount,
+            diceType: parseInt(h.diceType.replace(/\D/g, ''), 10) || 8,
+            flatBonus: h.flatBonus || 0,
+            addSpellcastingMod: h.addSpellcastingMod,
+            upcastDicePerLevel: h.upcastDicePerLevel,
+          }))
+        );
+        setSpellTempHpRolls(
+          parsedMech.tempHpRolls.map((t) => ({
+            diceCount: t.diceCount,
+            diceType: parseInt(t.diceType.replace(/\D/g, ''), 10) || 4,
+            flatBonus: t.flatBonus || 0,
+            addSpellcastingMod: t.addSpellcastingMod,
+            upcastDicePerLevel: t.upcastDicePerLevel,
+          }))
+        );
+
+        if (Array.isArray(editEntity.statusEffects)) {
+          setSpellStatusEffects(
+            editEntity.statusEffects.map((se: any) => ({
+              statusEffectId: se.statusEffectId,
+              triggerType: se.triggerType || 'ON_FAILED_SAVE',
+              saveAbility: se.saveAbility || '',
+              durationRounds: se.durationRounds ?? '',
+              repeatSaveEndOfTurn: Boolean(se.repeatSaveEndOfTurn),
+              targetType: se.targetType === 'SELF' ? 'SELF' : 'TARGET',
+            }))
+          );
+        } else {
+          setSpellStatusEffects([]);
+        }
+      }
+    } else if (open) {
+      setSpellAttackType('NONE');
+      setSpellSaveAbility('');
+      setSpellSaveEffect('NONE');
+      setSpellDamageRolls([]);
+      setSpellHealingRolls([]);
+      setSpellTempHpRolls([]);
+      setSpellHigherLevelsDescription('');
+      setSpellStatusEffects([]);
     }
   }, [category, open, editEntity]);
 
@@ -248,7 +378,20 @@ export function CreateHomebrewDialog({
   const [durationValue, setDurationValue] = useState(1);
   const [durationUnit, setDurationUnit] = useState('minuto(s)');
   const [durationConcentration, setDurationConcentration] = useState(false);
+  const [spellAttackType, setSpellAttackType] = useState<'NONE' | 'MELEE_SPELL' | 'RANGED_SPELL'>('NONE');
+  const [spellSaveAbility, setSpellSaveAbility] = useState('');
+  const [spellSaveEffect, setSpellSaveEffect] = useState<'NONE' | 'HALF' | 'NEGATES'>('NONE');
   const [spellDamageRolls, setSpellDamageRolls] = useState<DamageRollDraft[]>([]);
+  const [spellHealingRolls, setSpellHealingRolls] = useState<SpellHealingRollDraft[]>([]);
+  const [spellTempHpRolls, setSpellTempHpRolls] = useState<SpellHealingRollDraft[]>([]);
+  const [spellHigherLevelsDescription, setSpellHigherLevelsDescription] = useState('');
+  const [spellStatusEffects, setSpellStatusEffects] = useState<SpellStatusEffectDraft[]>([]);
+  const {
+    data: statusEffectsCatalog = [],
+    isLoading: isLoadingStatusEffects,
+    isError: isErrorStatusEffects,
+    refetch: refetchStatusEffects,
+  } = useStatusEffects('SRD_2024', '', true, open);
 
   // Feats
   const [prerequisites, setPrerequisites] = useState('');
@@ -498,7 +641,16 @@ export function CreateHomebrewDialog({
   const addSpellDamageRoll = () => {
     setSpellDamageRolls((prev) => [
       ...prev,
-      { diceCount: 1, diceType: 8, damageType: 'FORCE', bonusModifier: 0, conditional: false, conditionNote: '' },
+      {
+        diceCount: 1,
+        diceType: 8,
+        damageType: 'FORCE',
+        bonusModifier: 0,
+        conditional: false,
+        conditionNote: '',
+        cantripScaling: level === 0,
+        upcastDicePerLevel: level >= 1 ? 1 : 0,
+      },
     ]);
   };
 
@@ -510,6 +662,80 @@ export function CreateHomebrewDialog({
 
   const removeSpellDamageRoll = (idx: number) => {
     setSpellDamageRolls((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const addSpellHealingRoll = () => {
+    setSpellHealingRolls((prev) => [
+      ...prev,
+      {
+        diceCount: 1,
+        diceType: 8,
+        flatBonus: 0,
+        addSpellcastingMod: true,
+        upcastDicePerLevel: level >= 1 ? 1 : 0,
+      },
+    ]);
+  };
+
+  const updateSpellHealingRoll = (idx: number, patch: Partial<SpellHealingRollDraft>) => {
+    setSpellHealingRolls((prev) =>
+      prev.map((r, i) => (i === idx ? { ...r, ...patch } : r))
+    );
+  };
+
+  const removeSpellHealingRoll = (idx: number) => {
+    setSpellHealingRolls((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const addSpellTempHpRoll = () => {
+    setSpellTempHpRolls((prev) => [
+      ...prev,
+      {
+        diceCount: 1,
+        diceType: 4,
+        flatBonus: 4,
+        addSpellcastingMod: false,
+        upcastDicePerLevel: level >= 1 ? 1 : 0,
+      },
+    ]);
+  };
+
+  const updateSpellTempHpRoll = (idx: number, patch: Partial<SpellHealingRollDraft>) => {
+    setSpellTempHpRolls((prev) =>
+      prev.map((r, i) => (i === idx ? { ...r, ...patch } : r))
+    );
+  };
+
+  const removeSpellTempHpRoll = (idx: number) => {
+    setSpellTempHpRolls((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const addSpellStatusEffect = (statusEffectId: string) => {
+    if (!statusEffectId) return;
+    setSpellStatusEffects((prev) => {
+      if (prev.some((s) => s.statusEffectId === statusEffectId)) return prev;
+      return [
+        ...prev,
+        {
+          statusEffectId,
+          triggerType: 'ON_FAILED_SAVE',
+          saveAbility: spellSaveAbility || 'WIS',
+          durationRounds: 10,
+          repeatSaveEndOfTurn: false,
+          targetType: 'TARGET',
+        },
+      ];
+    });
+  };
+
+  const updateSpellStatusEffect = (idx: number, patch: Partial<SpellStatusEffectDraft>) => {
+    setSpellStatusEffects((prev) =>
+      prev.map((s, i) => (i === idx ? { ...s, ...patch } : s))
+    );
+  };
+
+  const removeSpellStatusEffect = (idx: number) => {
+    setSpellStatusEffects((prev) => prev.filter((_, i) => i !== idx));
   };
 
   const addFeatPrerequisite = () => {
@@ -607,16 +833,48 @@ export function CreateHomebrewDialog({
           calculatedDuration = durationConcentration ? `Concentração, até ${timeStr}` : timeStr;
         }
 
-        const spellMechanics = spellDamageRolls.length > 0 ? {
-          damageRolls: spellDamageRolls.map((r) => ({
-            diceCount: Math.max(1, r.diceCount),
-            diceType: r.diceType,
-            damageType: r.damageType,
-            bonusModifier: r.bonusModifier || 0,
-            conditional: r.conditional,
-            conditionNote: r.conditionNote.trim() || undefined,
-          })),
-        } : undefined;
+        const hasMechanics =
+          spellAttackType !== 'NONE' ||
+          Boolean(spellSaveAbility) ||
+          spellDamageRolls.length > 0 ||
+          spellHealingRolls.length > 0 ||
+          spellTempHpRolls.length > 0 ||
+          (level >= 1 && Boolean(spellHigherLevelsDescription.trim()));
+
+        const spellMechanics = hasMechanics
+          ? {
+              attackType: spellAttackType,
+              saveAbility: spellSaveAbility || undefined,
+              saveEffect: spellSaveAbility ? spellSaveEffect : 'NONE',
+              damageRolls: spellDamageRolls.map((r) => ({
+                diceCount: Math.max(1, r.diceCount),
+                diceType: `D${r.diceType}`,
+                damageType: r.damageType,
+                conditional: r.conditional,
+                conditionNote: r.conditionNote.trim() || undefined,
+                cantripScaling: level === 0 ? Boolean(r.cantripScaling) : false,
+                upcastDicePerLevel: level >= 1 ? Math.max(0, r.upcastDicePerLevel || 0) : 0,
+              })),
+              healingRolls: spellHealingRolls.map((h) => ({
+                diceCount: Math.max(1, h.diceCount),
+                diceType: `D${h.diceType}`,
+                flatBonus: h.flatBonus || 0,
+                addSpellcastingMod: h.addSpellcastingMod,
+                upcastDicePerLevel: level >= 1 ? Math.max(0, h.upcastDicePerLevel || 0) : 0,
+              })),
+              tempHpRolls: spellTempHpRolls.map((t) => ({
+                diceCount: Math.max(1, t.diceCount),
+                diceType: `D${t.diceType}`,
+                flatBonus: t.flatBonus || 0,
+                addSpellcastingMod: t.addSpellcastingMod,
+                upcastDicePerLevel: level >= 1 ? Math.max(0, t.upcastDicePerLevel || 0) : 0,
+              })),
+              higherLevelsDescription:
+                level >= 1 && spellHigherLevelsDescription.trim()
+                  ? spellHigherLevelsDescription.trim()
+                  : undefined,
+            }
+          : undefined;
 
         const spellPayload = {
           name: name.trim(),
@@ -629,6 +887,14 @@ export function CreateHomebrewDialog({
           duration: calculatedDuration,
           description: description.trim(),
           mechanicalProperties: spellMechanics,
+          statusEffects: spellStatusEffects.map((se) => ({
+            statusEffectId: se.statusEffectId,
+            triggerType: se.triggerType || 'ON_FAILED_SAVE',
+            saveAbility: se.saveAbility || undefined,
+            durationRounds: se.durationRounds === '' ? undefined : Number(se.durationRounds),
+            repeatSaveEndOfTurn: se.repeatSaveEndOfTurn,
+            targetType: se.targetType || 'TARGET',
+          })),
         };
 
         if (editEntity?.id) {
@@ -1150,26 +1416,98 @@ export function CreateHomebrewDialog({
                   </div>
                 </div>
 
-                {/* Efeitos Mecânicos / Dados de Dano da Magia */}
-                <div className="p-3.5 rounded-xl bg-slate-900/70 border border-amber-900/30 space-y-3">
-                  <div className="flex items-center justify-between">
+                {/* Efeitos Mecânicos / Dados de Dano, Cura, Escalonamento & Status */}
+                <div className="p-3.5 rounded-xl bg-slate-900/70 border border-amber-900/30 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-bold uppercase tracking-wider text-amber-300 block">
-                      Dados de Dano / Efeitos Mecânicos da Magia (Opcional)
+                      Mecânicas da Magia (Opcional)
                     </span>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={addSpellDamageRoll}
-                      className="h-6 text-[11px] border-amber-700/50 text-amber-200 bg-slate-950 hover:bg-slate-800"
-                    >
-                      <Plus className="w-3 h-3 mr-1" />
-                      Adicionar Dano
-                    </Button>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={addSpellDamageRoll}
+                        className="h-6 text-[11px] border-amber-700/50 text-amber-200 bg-slate-950 hover:bg-slate-800"
+                      >
+                        <Plus className="w-3 h-3 mr-1" />
+                        Adicionar Dano
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={addSpellHealingRoll}
+                        className="h-6 text-[11px] border-emerald-700/50 text-emerald-200 bg-slate-950 hover:bg-slate-800"
+                      >
+                        <Plus className="w-3 h-3 mr-1" />
+                        Adicionar Cura
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={addSpellTempHpRoll}
+                        className="h-6 text-[11px] border-cyan-700/50 text-cyan-200 bg-slate-950 hover:bg-slate-800"
+                      >
+                        <Plus className="w-3 h-3 mr-1" />
+                        Adicionar THP
+                      </Button>
+                    </div>
                   </div>
+
+                  {/* Ataque e Salvaguarda */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div>
+                      <label className="block text-[10px] text-slate-400">Tipo de Ataque</label>
+                      <select
+                        aria-label="Tipo de Ataque"
+                        value={spellAttackType}
+                        onChange={(e) => setSpellAttackType(e.target.value as any)}
+                        className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs text-amber-50"
+                      >
+                        <option value="NONE">Nenhum</option>
+                        <option value="RANGED_SPELL">Ataque à Distância</option>
+                        <option value="MELEE_SPELL">Ataque Corpo a Corpo</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-slate-400">Salvaguarda</label>
+                      <select
+                        aria-label="Salvaguarda"
+                        value={spellSaveAbility}
+                        onChange={(e) => setSpellSaveAbility(e.target.value)}
+                        className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs text-amber-50"
+                      >
+                        <option value="">Nenhuma</option>
+                        <option value="STR">Força (STR)</option>
+                        <option value="DEX">Destreza (DEX)</option>
+                        <option value="CON">Constituição (CON)</option>
+                        <option value="INT">Inteligência (INT)</option>
+                        <option value="WIS">Sabedoria (WIS)</option>
+                        <option value="CHA">Carisma (CHA)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-slate-400">Efeito na Salvaguarda</label>
+                      <select
+                        aria-label="Efeito na Salvaguarda"
+                        value={spellSaveEffect}
+                        disabled={!spellSaveAbility}
+                        onChange={(e) => setSpellSaveEffect(e.target.value as any)}
+                        className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs text-amber-50 disabled:opacity-50"
+                      >
+                        <option value="NONE">Nenhum</option>
+                        <option value="HALF">Metade do dano</option>
+                        <option value="NEGATES">Anula efeito</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* Dados de Dano */}
                   {spellDamageRolls.length === 0 ? (
                     <p className="text-xs text-slate-500 italic">
-                      Nenhum dado de dano incremental adicionado.
+                      Nenhum dado de dano adicionado.
                     </p>
                   ) : (
                     <div className="space-y-2">
@@ -1229,6 +1567,30 @@ export function CreateHomebrewDialog({
                               </button>
                             </div>
                           </div>
+
+                          {level === 0 ? (
+                            <label className="flex items-center gap-1.5 text-xs text-amber-300 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(roll.cantripScaling)}
+                                onChange={(e) => updateSpellDamageRoll(rIdx, { cantripScaling: e.target.checked })}
+                                className="rounded border-slate-700 bg-slate-900 text-amber-500"
+                              />
+                              Progressão de Truque (níveis 5, 11 e 17)
+                            </label>
+                          ) : (
+                            <div className="flex items-center gap-2">
+                              <label className="text-[11px] text-slate-400">Upcast (+dados por nível acima):</label>
+                              <input
+                                type="number"
+                                min={0}
+                                value={roll.upcastDicePerLevel ?? 0}
+                                onChange={(e) => updateSpellDamageRoll(rIdx, { upcastDicePerLevel: Math.max(0, Number(e.target.value) || 0) })}
+                                className="w-20 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-amber-50"
+                              />
+                            </div>
+                          )}
+
                           {roll.conditional && (
                             <input
                               type="text"
@@ -1242,6 +1604,278 @@ export function CreateHomebrewDialog({
                       ))}
                     </div>
                   )}
+
+                  {/* Dados de Cura */}
+                  {spellHealingRolls.length > 0 && (
+                    <div className="space-y-2 pt-2 border-t border-slate-800">
+                      <span className="text-[11px] font-semibold uppercase text-emerald-300 block">Dados de Cura</span>
+                      {spellHealingRolls.map((hRoll, hIdx) => (
+                        <div key={hIdx} className="p-2.5 rounded bg-slate-950 border border-slate-800 space-y-2">
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                            <div>
+                              <label className="block text-[10px] text-slate-400">Qtd Dados</label>
+                              <input
+                                type="number"
+                                min={1}
+                                value={hRoll.diceCount}
+                                onChange={(e) => updateSpellHealingRoll(hIdx, { diceCount: Math.max(1, Number(e.target.value) || 1) })}
+                                className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-amber-50"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] text-slate-400">Dado</label>
+                              <select
+                                value={hRoll.diceType}
+                                onChange={(e) => updateSpellHealingRoll(hIdx, { diceType: Number(e.target.value) })}
+                                className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-amber-50"
+                              >
+                                {[4, 6, 8, 10, 12].map((d) => (
+                                  <option key={d} value={d}>d{d}</option>
+                                ))}
+                              </select>
+                            </div>
+                            <div>
+                              <label className="block text-[10px] text-slate-400">Bônus Fixo</label>
+                              <input
+                                type="number"
+                                value={hRoll.flatBonus}
+                                onChange={(e) => updateSpellHealingRoll(hIdx, { flatBonus: Number(e.target.value) || 0 })}
+                                className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-amber-50"
+                              />
+                            </div>
+                            <div className="flex items-end justify-between">
+                              <label className="flex items-center gap-1.5 text-xs text-emerald-200 cursor-pointer mb-1">
+                                <input
+                                  type="checkbox"
+                                  checked={hRoll.addSpellcastingMod}
+                                  onChange={(e) => updateSpellHealingRoll(hIdx, { addSpellcastingMod: e.target.checked })}
+                                  className="rounded border-slate-700 bg-slate-900 text-emerald-500"
+                                />
+                                + Mod
+                              </label>
+                              <button
+                                type="button"
+                                onClick={() => removeSpellHealingRoll(hIdx)}
+                                className="text-red-400 hover:text-red-300 p-1 mb-1"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                          {level >= 1 && (
+                            <div className="flex items-center gap-2">
+                              <label className="text-[11px] text-slate-400">Upcast Cura (+dados por nível acima):</label>
+                              <input
+                                type="number"
+                                min={0}
+                                value={hRoll.upcastDicePerLevel}
+                                onChange={(e) => updateSpellHealingRoll(hIdx, { upcastDicePerLevel: Math.max(0, Number(e.target.value) || 0) })}
+                                className="w-20 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-amber-50"
+                              />
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Dados de PV Temporários (THP) */}
+                  {spellTempHpRolls.length > 0 && (
+                    <div className="space-y-2 pt-2 border-t border-slate-800">
+                      <span className="text-[11px] font-semibold uppercase text-cyan-300 block">Dados de PV Temporários (THP)</span>
+                      {spellTempHpRolls.map((tRoll, tIdx) => (
+                        <div key={tIdx} className="p-2.5 rounded bg-slate-950 border border-slate-800 space-y-2">
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                            <div>
+                              <label className="block text-[10px] text-slate-400">Qtd Dados</label>
+                              <input
+                                type="number"
+                                min={1}
+                                value={tRoll.diceCount}
+                                onChange={(e) => updateSpellTempHpRoll(tIdx, { diceCount: Math.max(1, Number(e.target.value) || 1) })}
+                                className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-amber-50"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] text-slate-400">Dado</label>
+                              <select
+                                value={tRoll.diceType}
+                                onChange={(e) => updateSpellTempHpRoll(tIdx, { diceType: Number(e.target.value) })}
+                                className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-amber-50"
+                              >
+                                {[4, 6, 8, 10, 12].map((d) => (
+                                  <option key={d} value={d}>d{d}</option>
+                                ))}
+                              </select>
+                            </div>
+                            <div>
+                              <label className="block text-[10px] text-slate-400">Bônus Fixo</label>
+                              <input
+                                type="number"
+                                value={tRoll.flatBonus}
+                                onChange={(e) => updateSpellTempHpRoll(tIdx, { flatBonus: Number(e.target.value) || 0 })}
+                                className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-amber-50"
+                              />
+                            </div>
+                            <div className="flex items-end justify-between">
+                              <label className="flex items-center gap-1.5 text-xs text-cyan-200 cursor-pointer mb-1">
+                                <input
+                                  type="checkbox"
+                                  checked={tRoll.addSpellcastingMod}
+                                  onChange={(e) => updateSpellTempHpRoll(tIdx, { addSpellcastingMod: e.target.checked })}
+                                  className="rounded border-slate-700 bg-slate-900 text-cyan-500"
+                                />
+                                + Mod
+                              </label>
+                              <button
+                                type="button"
+                                onClick={() => removeSpellTempHpRoll(tIdx)}
+                                className="text-red-400 hover:text-red-300 p-1 mb-1"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                          {level >= 1 && (
+                            <div className="flex items-center gap-2">
+                              <label className="text-[11px] text-slate-400">Upcast THP (+dados por nível acima):</label>
+                              <input
+                                type="number"
+                                min={0}
+                                value={tRoll.upcastDicePerLevel}
+                                onChange={(e) => updateSpellTempHpRoll(tIdx, { upcastDicePerLevel: Math.max(0, Number(e.target.value) || 0) })}
+                                className="w-20 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-amber-50"
+                              />
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Em Níveis Superiores (apenas magias de círculo 1+) */}
+                  {level >= 1 && (
+                    <div className="pt-2 border-t border-slate-800 space-y-1">
+                      <label className="block text-[11px] font-semibold uppercase text-amber-300">
+                        Em Níveis Superiores (Upcast)
+                      </label>
+                      <textarea
+                        rows={2}
+                        placeholder="Ex: O dano aumenta em 1d6 para cada nível de espaço acima do 1º."
+                        value={spellHigherLevelsDescription}
+                        onChange={(e) => setSpellHigherLevelsDescription(e.target.value)}
+                        className="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-xs text-amber-50"
+                      />
+                    </div>
+                  )}
+
+                  {/* Efeitos de Status */}
+                  <div className="pt-2 border-t border-slate-800 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-[11px] font-semibold uppercase text-purple-300">
+                        Efeitos de Status
+                      </label>
+                      <div className="flex items-center gap-2">
+                        {isErrorStatusEffects && (
+                          <button
+                            type="button"
+                            onClick={() => refetchStatusEffects()}
+                            className="text-[11px] text-amber-400 underline hover:text-amber-300"
+                          >
+                            Recarregar
+                          </button>
+                        )}
+                        <select
+                          aria-label="Adicionar Efeito de Status"
+                          value=""
+                          disabled={isLoadingStatusEffects}
+                          onChange={(e) => {
+                            if (e.target.value) addSpellStatusEffect(e.target.value);
+                          }}
+                          className="bg-slate-950 border border-purple-700/50 rounded px-2 py-1 text-xs text-purple-200"
+                        >
+                          <option value="">
+                            {isLoadingStatusEffects ? 'Carregando condições...' : '+ Vincular Condição...'}
+                          </option>
+                          {statusEffectsCatalog.map((se) => (
+                            <option key={se.id} value={se.id}>
+                              {se.name} ({se.source === 'HOMEBREW' ? 'Homebrew' : 'SRD'})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                    {spellStatusEffects.length > 0 && (
+                      <div className="space-y-2">
+                        {spellStatusEffects.map((se, sIdx) => {
+                          const catalogItem = statusEffectsCatalog.find((c) => c.id === se.statusEffectId);
+                          return (
+                            <div key={se.statusEffectId} className="p-2.5 rounded bg-slate-950 border border-slate-800 space-y-2">
+                              <div className="flex items-center justify-between">
+                                <span className="text-xs font-semibold text-purple-200">
+                                  {catalogItem?.name || se.statusEffectId}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => removeSpellStatusEffect(sIdx)}
+                                  className="text-red-400 hover:text-red-300 p-1"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                                <div>
+                                  <label className="block text-[10px] text-slate-400">Aplicar em</label>
+                                  <select
+                                    aria-label={`Aplicar ${catalogItem?.name || se.statusEffectId} em`}
+                                    value={se.targetType}
+                                    onChange={(e) => updateSpellStatusEffect(sIdx, { targetType: e.target.value as 'TARGET' | 'SELF' })}
+                                    className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-amber-50"
+                                  >
+                                    <option value="TARGET">Alvo</option>
+                                    <option value="SELF">Si Próprio (Conj.)</option>
+                                  </select>
+                                </div>
+                                <div>
+                                  <label className="block text-[10px] text-slate-400">Gatilho</label>
+                                  <select
+                                    value={se.triggerType}
+                                    onChange={(e) => updateSpellStatusEffect(sIdx, { triggerType: e.target.value })}
+                                    className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-amber-50"
+                                  >
+                                    <option value="ON_FAILED_SAVE">Falha na Salvaguarda</option>
+                                    <option value="ON_HIT">Ao Acertar</option>
+                                    <option value="AUTOMATIC">Automático</option>
+                                  </select>
+                                </div>
+                                <div>
+                                  <label className="block text-[10px] text-slate-400">Duração (rodadas)</label>
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    value={se.durationRounds}
+                                    onChange={(e) => updateSpellStatusEffect(sIdx, { durationRounds: e.target.value ? Math.max(1, Number(e.target.value)) : '' })}
+                                    className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-amber-50"
+                                  />
+                                </div>
+                                <div className="flex items-end">
+                                  <label className="flex items-center gap-1.5 text-xs text-purple-200 cursor-pointer mb-1">
+                                    <input
+                                      type="checkbox"
+                                      checked={se.repeatSaveEndOfTurn}
+                                      onChange={(e) => updateSpellStatusEffect(sIdx, { repeatSaveEndOfTurn: e.target.checked })}
+                                      className="rounded border-slate-700 bg-slate-900 text-purple-500"
+                                    />
+                                    Repete salvaguarda
+                                  </label>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </>
             )}
@@ -2542,14 +3176,18 @@ export function CreateHomebrewDialog({
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">
-                      Deslocamento (metros/pés)
+                      Deslocamento (pés)
                     </label>
                     <input
                       type="number"
+                      min={5}
                       value={speed}
                       onChange={(e) => setSpeed(Number(e.target.value))}
                       className="w-full bg-slate-900 border border-slate-700 rounded px-3 py-2 text-sm text-amber-50"
                     />
+                    <span className="mt-1 block text-[11px] text-amber-300/80">
+                      Equivalente: {formatSpeed(speed)}
+                    </span>
                   </div>
                   <div>
                     <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">

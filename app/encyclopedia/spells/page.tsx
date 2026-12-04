@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Sparkles, Loader2, Plus, X } from 'lucide-react';
-import { useInfiniteSpells, type Spell } from '@/lib/api/encyclopedia';
+import { useInfiniteSpells, parseSpellMechanics, type Spell } from '@/lib/api/encyclopedia';
 import { useAuth } from '@/lib/hooks/use-auth';
 import { CreateHomebrewDialog } from '@/components/homebrew/create-homebrew-dialog';
 import { SearchBar } from '@/components/encyclopedia/search-bar';
@@ -263,24 +263,45 @@ export default function SpellsPage() {
       ) : (
         <>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {allSpells.map((spell) => (
-              <ReferenceCard
-                key={`${spell.ruleset}-${spell.slug}`}
-                title={spell.name}
-                subtitle={spell.nameEn}
-                badge={spell.level === 0 ? 'Truque' : `${spell.level}º Círculo`}
-                ruleset={spell.ruleset}
-                onClick={() => setSelectedSpell(spell)}
-                description={spell.description}
-                extraBadges={[spell.school]}
-                metaFields={[
-                  { label: 'Tempo', value: spell.castingTime },
-                  { label: 'Alcance', value: spell.rangeArea },
-                  { label: 'Componentes', value: spell.components },
-                  { label: 'Duração', value: spell.duration },
-                ]}
-              />
-            ))}
+            {allSpells.map((spell) => {
+              const mech = parseSpellMechanics(spell.mechanicalProperties);
+              const damageSummary = mech.damageRolls
+                .map((d) => `${d.diceCount}${d.diceType.toLowerCase()} ${d.damageType}`)
+                .join(' + ');
+              const healingSummary = mech.healingRolls
+                .map((h) => `${h.diceCount}${h.diceType.toLowerCase()}${h.addSpellcastingMod ? ' + Mod' : ''}`)
+                .join(' + ');
+              const tempHpSummary = mech.tempHpRolls
+                .map((t) => `${t.diceCount}${t.diceType.toLowerCase()}${t.flatBonus ? ` + ${t.flatBonus}` : ''}`)
+                .join(' + ');
+              const statusBadges = (spell.statusEffects || []).map((se) => se.name);
+              const extraBadges = [
+                spell.school,
+                ...(damageSummary ? [damageSummary] : []),
+                ...(healingSummary ? [`Cura ${healingSummary}`] : []),
+                ...(tempHpSummary ? [`THP ${tempHpSummary}`] : []),
+                ...statusBadges,
+              ];
+
+              return (
+                <ReferenceCard
+                  key={`${spell.ruleset}-${spell.slug}`}
+                  title={spell.name}
+                  subtitle={spell.nameEn}
+                  badge={spell.level === 0 ? 'Truque' : `${spell.level}º Círculo`}
+                  ruleset={spell.ruleset}
+                  onClick={() => setSelectedSpell(spell)}
+                  description={spell.description}
+                  extraBadges={extraBadges}
+                  metaFields={[
+                    { label: 'Tempo', value: spell.castingTime },
+                    { label: 'Alcance', value: spell.rangeArea },
+                    { label: 'Componentes', value: spell.components },
+                    { label: 'Duração', value: spell.duration },
+                  ]}
+                />
+              );
+            })}
           </div>
 
           {/* Lazy Load Button */}

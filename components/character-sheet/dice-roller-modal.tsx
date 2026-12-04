@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -9,7 +9,7 @@ import {
   DialogDescription,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { Dices, Heart } from 'lucide-react';
+import { CheckCircle2, Dices, Heart, Shield, ShieldAlert } from 'lucide-react';
 import { DamageRollItem } from '@/lib/api/characters';
 
 export const DAMAGE_TYPE_LABELS: Record<string, string> = {
@@ -27,21 +27,56 @@ export const DAMAGE_TYPE_LABELS: Record<string, string> = {
   RADIANT: 'Radiante',
   FORCE: 'Energia',
   HEALING: 'Cura',
+  TEMP_HP: 'PV Temporários',
+};
+
+const ABILITY_LABELS: Record<string, string> = {
+  STR: 'Força',
+  STRENGTH: 'Força',
+  DEX: 'Destreza',
+  DEXTERITY: 'Destreza',
+  CON: 'Constituição',
+  CONSTITUTION: 'Constituição',
+  INT: 'Inteligência',
+  INTELLIGENCE: 'Inteligência',
+  WIS: 'Sabedoria',
+  WISDOM: 'Sabedoria',
+  CHA: 'Carisma',
+  CHARISMA: 'Carisma',
+};
+
+const SAVE_EFFECT_LABELS: Record<string, string> = {
+  HALF: 'Metade do dano no sucesso',
+  NEGATES: 'Nega o efeito no sucesso',
+  NONE: 'Sem efeito adicional no sucesso',
 };
 
 interface DiceRollerModalProps {
   isOpen: boolean;
   onClose: () => void;
   title: string;
+  mode?: 'COMBAT' | 'CHECK';
+  checkTypeLabel?: string;
+  checkModifier?: number;
+  checkBreakdown?: string;
   attackBonus?: number | null;
+  saveAbility?: string | null;
+  saveDc?: number | null;
+  saveEffect?: string | null;
   damageFormula?: string;
   damageRolls?: DamageRollItem[];
+  healingRolls?: DamageRollItem[];
+  tempHpRolls?: DamageRollItem[];
   versatileDice?: string | null;
   isHealing?: boolean;
+  autoApplyHealing?: boolean;
+  autoApplyTempHp?: boolean;
   onApplyHealing?: (amount: number) => void;
+  onApplyTempHp?: (amount: number) => void;
+  onConsumeCharge?: () => void;
 }
 
-interface DamagePartBreakdown {
+interface RollPartBreakdown {
   label: string;
   formula: string;
   damageType: string;
@@ -55,12 +90,25 @@ export function DiceRollerModal({
   isOpen,
   onClose,
   title,
+  mode = 'COMBAT',
+  checkTypeLabel,
+  checkModifier = 0,
+  checkBreakdown,
   attackBonus,
+  saveAbility,
+  saveDc,
+  saveEffect,
   damageFormula,
   damageRolls,
+  healingRolls,
+  tempHpRolls,
   versatileDice,
   isHealing,
+  autoApplyHealing = false,
+  autoApplyTempHp = false,
   onApplyHealing,
+  onApplyTempHp,
+  onConsumeCharge,
 }: DiceRollerModalProps) {
   const isAdvantage =
     (damageFormula && damageFormula.toLowerCase().includes('2d20kh1')) ||
@@ -68,12 +116,73 @@ export function DiceRollerModal({
     title.toLowerCase().includes('reckless');
 
   const [d20Rolls, setD20Rolls] = useState<number[] | null>(null);
-  const [effectResult, setEffectResult] = useState<number | null>(null);
-  const [breakdownParts, setBreakdownParts] = useState<DamagePartBreakdown[] | null>(null);
+  const [saveD20Roll, setSaveD20Roll] = useState<number | null>(null);
 
-  // Options
+  const [damageResult, setDamageResult] = useState<number | null>(null);
+  const [damageBreakdown, setDamageBreakdown] = useState<RollPartBreakdown[] | null>(null);
+
+  const [healingResult, setHealingResult] = useState<number | null>(null);
+  const [healingBreakdown, setHealingBreakdown] = useState<RollPartBreakdown[] | null>(null);
+  const [healingAppliedAmount, setHealingAppliedAmount] = useState<number | null>(null);
+
+  const [tempHpResult, setTempHpResult] = useState<number | null>(null);
+  const [tempHpBreakdown, setTempHpBreakdown] = useState<RollPartBreakdown[] | null>(null);
+  const [tempHpAppliedAmount, setTempHpAppliedAmount] = useState<number | null>(null);
+
+  const [chargeConsumed, setChargeConsumed] = useState<boolean>(false);
   const [useVersatile, setUseVersatile] = useState<boolean>(false);
   const [enabledConditionals, setEnabledConditionals] = useState<Record<number, boolean>>({});
+  const [selectedDamageTypes, setSelectedDamageTypes] = useState<Record<number, string>>({});
+  const [checkModeType, setCheckModeType] = useState<'NORMAL' | 'ADVANTAGE' | 'DISADVANTAGE'>('NORMAL');
+  const [checkD20Rolls, setCheckD20Rolls] = useState<number[] | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setD20Rolls(null);
+      setSaveD20Roll(null);
+      setDamageResult(null);
+      setDamageBreakdown(null);
+      setHealingResult(null);
+      setHealingBreakdown(null);
+      setHealingAppliedAmount(null);
+      setTempHpResult(null);
+      setTempHpBreakdown(null);
+      setTempHpAppliedAmount(null);
+      setChargeConsumed(false);
+      setUseVersatile(false);
+      setEnabledConditionals({});
+      setSelectedDamageTypes({});
+      setCheckModeType('NORMAL');
+      setCheckD20Rolls(null);
+    }
+  }, [isOpen, title]);
+
+  const rollCheckD20 = () => {
+    if (checkModeType === 'NORMAL') {
+      setCheckD20Rolls([Math.floor(Math.random() * 20) + 1]);
+    } else {
+      const d1 = Math.floor(Math.random() * 20) + 1;
+      const d2 = Math.floor(Math.random() * 20) + 1;
+      setCheckD20Rolls([d1, d2]);
+    }
+  };
+
+  const chosenCheckD20 =
+    checkD20Rolls !== null
+      ? checkModeType === 'ADVANTAGE' && checkD20Rolls.length === 2
+        ? Math.max(checkD20Rolls[0], checkD20Rolls[1])
+        : checkModeType === 'DISADVANTAGE' && checkD20Rolls.length === 2
+          ? Math.min(checkD20Rolls[0], checkD20Rolls[1])
+          : checkD20Rolls[0]
+      : null;
+  const totalCheckResult = chosenCheckD20 !== null ? chosenCheckD20 + checkModifier : null;
+
+  const consumeChargeOnce = () => {
+    if (!isHealing && onConsumeCharge && !chargeConsumed) {
+      setChargeConsumed(true);
+      onConsumeCharge();
+    }
+  };
 
   const toggleConditional = (idx: number) => {
     setEnabledConditionals((prev) => ({
@@ -87,6 +196,7 @@ export function DiceRollerModal({
   };
 
   const rollAttack = () => {
+    consumeChargeOnce();
     if (isAdvantage) {
       const d1 = Math.floor(Math.random() * 20) + 1;
       const d2 = Math.floor(Math.random() * 20) + 1;
@@ -97,70 +207,143 @@ export function DiceRollerModal({
     }
   };
 
-  const parseAndRollFormula = (formulaStr: string) => {
-    const match = formulaStr.toLowerCase().match(/(\d+)d(\d+)(?:kh\d|kl\d)?(?:([+-])(\d+))?/);
-    if (!match) return null;
-
-    const count = parseInt(match[1], 10) || 1;
-    const dieType = parseInt(match[2], 10) || 6;
-    const sign = match[3] === '-' ? -1 : 1;
-    const bonus = match[4] ? parseInt(match[4], 10) * sign : 0;
-
-    const rolls: number[] = [];
-    let sum = 0;
-    for (let i = 0; i < count; i++) {
-      const r = Math.floor(Math.random() * dieType) + 1;
-      rolls.push(r);
-      sum += r;
-    }
-    return { rolls, bonus, total: sum + bonus };
+  const rollSaveD20 = () => {
+    const d = Math.floor(Math.random() * 20) + 1;
+    setSaveD20Roll(d);
   };
 
-  const rollEffect = () => {
+  const parseAndRollFormula = (formulaStr: string) => {
+    const normalized = formulaStr.trim().toLowerCase();
+    const diceMatch = normalized.match(/^(\d+)d(\d+)(?:kh\d|kl\d)?(?:([+-])(\d+))?$/);
+    if (diceMatch) {
+      const count = parseInt(diceMatch[1], 10) || 0;
+      const dieType = parseInt(diceMatch[2], 10) || 6;
+      const sign = diceMatch[3] === '-' ? -1 : 1;
+      const bonus = diceMatch[4] ? parseInt(diceMatch[4], 10) * sign : 0;
+
+      const rolls: number[] = [];
+      let sum = 0;
+      for (let i = 0; i < count; i++) {
+        const r = Math.floor(Math.random() * dieType) + 1;
+        rolls.push(r);
+        sum += r;
+      }
+      return { rolls, bonus, total: Math.max(0, sum + bonus) };
+    }
+
+    const flatMatch = normalized.match(/^([+-]?)(\d+)$/);
+    if (flatMatch) {
+      const sign = flatMatch[1] === '-' ? -1 : 1;
+      const bonus = parseInt(flatMatch[2], 10) * sign;
+      return { rolls: [], bonus, total: Math.max(0, bonus) };
+    }
+
+    return null;
+  };
+
+  const rollRollList = (
+    items: DamageRollItem[],
+    options?: { allowVersatile?: boolean; allowConditionals?: boolean }
+  ) => {
+    const parts: RollPartBreakdown[] = [];
+    let grandTotal = 0;
+
+    items.forEach((dr, idx) => {
+      if (options?.allowConditionals && dr.conditional && !isConditionalActive(idx)) {
+        return;
+      }
+
+      const resolvedDamageType =
+        selectedDamageTypes[idx] ||
+        (dr.damageTypeOptions && dr.damageTypeOptions.length > 0
+          ? dr.damageTypeOptions[0]
+          : dr.damageType);
+      let formulaToRoll = dr.diceFormula || '';
+      let label = DAMAGE_TYPE_LABELS[resolvedDamageType] || resolvedDamageType;
+
+      if (options?.allowVersatile && idx === 0 && useVersatile && versatileDice) {
+        formulaToRoll = versatileDice;
+        label = `${label} (Versátil)`;
+      } else if (dr.conditional) {
+        label = `${label} (Condicional)`;
+      }
+
+      const rolled = parseAndRollFormula(formulaToRoll);
+      if (rolled) {
+        parts.push({
+          label,
+          formula: formulaToRoll,
+          damageType: resolvedDamageType,
+          rolls: rolled.rolls,
+          bonus: rolled.bonus,
+          total: rolled.total,
+          isConditional: dr.conditional,
+        });
+        grandTotal += rolled.total;
+      }
+    });
+
+    return { parts, grandTotal };
+  };
+
+  const rollDamage = () => {
+    consumeChargeOnce();
     if (damageRolls && damageRolls.length > 0) {
-      const parts: DamagePartBreakdown[] = [];
-      let grandTotal = 0;
-
-      damageRolls.forEach((dr, idx) => {
-        if (dr.conditional && !isConditionalActive(idx)) {
-          return;
-        }
-
-        let formulaToRoll = dr.diceFormula || '';
-        let label = DAMAGE_TYPE_LABELS[dr.damageType] || dr.damageType;
-
-        if (idx === 0 && useVersatile && versatileDice) {
-          formulaToRoll = versatileDice;
-          label = `${label} (Versátil)`;
-        } else if (dr.conditional) {
-          label = `${label} (Condicional)`;
-        }
-
-        const rolled = parseAndRollFormula(formulaToRoll);
-        if (rolled) {
-          parts.push({
-            label,
-            formula: formulaToRoll,
-            damageType: dr.damageType,
-            rolls: rolled.rolls,
-            bonus: rolled.bonus,
-            total: rolled.total,
-            isConditional: dr.conditional,
-          });
-          grandTotal += rolled.total;
-        }
+      const { parts, grandTotal } = rollRollList(damageRolls, {
+        allowVersatile: true,
+        allowConditionals: true,
       });
-
-      setBreakdownParts(parts);
-      setEffectResult(grandTotal);
+      setDamageBreakdown(parts);
+      setDamageResult(grandTotal);
       return;
     }
 
     if (!damageFormula) return;
     const single = parseAndRollFormula(damageFormula);
     if (single) {
-      setBreakdownParts(null);
-      setEffectResult(single.total);
+      setDamageBreakdown(null);
+      setDamageResult(single.total);
+    }
+  };
+
+  const effectiveHealingRolls =
+    healingRolls && healingRolls.length > 0
+      ? healingRolls
+      : isHealing && damageRolls && damageRolls.length > 0
+      ? damageRolls
+      : undefined;
+
+  const rollHealing = () => {
+    let total: number | null = null;
+    if (effectiveHealingRolls && effectiveHealingRolls.length > 0) {
+      const { parts, grandTotal } = rollRollList(effectiveHealingRolls);
+      setHealingBreakdown(parts);
+      setHealingResult(grandTotal);
+      total = grandTotal;
+    } else if (isHealing && damageFormula) {
+      const single = parseAndRollFormula(damageFormula);
+      if (single) {
+        setHealingBreakdown(null);
+        setHealingResult(single.total);
+        total = single.total;
+      }
+    }
+
+    if (total !== null && autoApplyHealing && onApplyHealing) {
+      onApplyHealing(total);
+      setHealingAppliedAmount(total);
+    }
+  };
+
+  const rollTempHp = () => {
+    if (!tempHpRolls || tempHpRolls.length === 0) return;
+    const { parts, grandTotal } = rollRollList(tempHpRolls);
+    setTempHpBreakdown(parts);
+    setTempHpResult(grandTotal);
+
+    if (autoApplyTempHp && onApplyTempHp) {
+      onApplyTempHp(grandTotal);
+      setTempHpAppliedAmount(grandTotal);
     }
   };
 
@@ -175,40 +358,159 @@ export function DiceRollerModal({
   const isCritical = chosenD20 === 20;
 
   const hasAttackSection = attackBonus !== null && attackBonus !== undefined;
-  const hasDamageRolls = damageRolls && damageRolls.length > 0;
-  const hasEffectSection = (hasDamageRolls || !!damageFormula) && (!isAdvantage || damageFormula !== '2d20kh1');
+  const hasSaveSection = !!saveAbility;
+  const hasDamageSection =
+    !isHealing &&
+    ((damageRolls && damageRolls.length > 0) ||
+      (!!damageFormula && (!isAdvantage || damageFormula !== '2d20kh1')));
+  const hasHealingSection =
+    (effectiveHealingRolls && effectiveHealingRolls.length > 0) ||
+    (!!isHealing && !!damageFormula);
+  const hasTempHpSection = !!(tempHpRolls && tempHpRolls.length > 0);
+
+  const saveAbilityLabel = saveAbility
+    ? ABILITY_LABELS[saveAbility.toUpperCase()] || saveAbility
+    : '';
+  const saveEffectLabel = saveEffect
+    ? SAVE_EFFECT_LABELS[saveEffect.toUpperCase()] || ''
+    : '';
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-[480px] bg-surface border-primary/30 text-foreground">
+      <DialogContent className="sm:max-w-[500px] max-h-[90vh] overflow-y-auto bg-surface border-primary/30 text-foreground">
         <DialogHeader>
           <div className="flex items-center gap-2">
-            {isHealing ? (
+            {hasHealingSection && !hasDamageSection && !hasAttackSection && !hasSaveSection ? (
               <Heart className="w-5 h-5 text-emerald-400" />
+            ) : hasTempHpSection && !hasDamageSection && !hasAttackSection && !hasSaveSection ? (
+              <Shield className="w-5 h-5 text-sky-400" />
             ) : (
               <Dices className="w-5 h-5 text-primary" />
             )}
-            <DialogTitle className={`text-lg font-bold ${isHealing ? 'text-emerald-400' : 'text-primary'}`}>
+            <DialogTitle className="text-lg font-bold text-primary">
               {title}
             </DialogTitle>
           </div>
           <DialogDescription>
-            {isHealing
-              ? 'Rolagem de recuperação de pontos de vida (cura).'
+            {mode === 'CHECK'
+              ? checkTypeLabel || 'Teste de d20 com suporte a Normal, Vantagem ou Desvantagem.'
               : isAdvantage
-              ? 'Ataque com Vantagem (rola 2d20 e mantém o maior dado).'
-              : 'Simulador de rolagem de ataque e dano com suporte a múltiplos dados e propriedades.'}
+                ? 'Ataque com Vantagem (rola 2d20 e mantém o maior dado).'
+                : 'Rolagens independentes para cada efeito da habilidade ou magia.'}
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4 py-2">
-          {/* Attack Roll (or Advantage Attack Roll) */}
+          {mode === 'CHECK' ? (
+            <div className="p-4 rounded-xl border border-primary/25 bg-background/50 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="text-xs text-muted-foreground block">
+                    Modificador: <strong className="text-primary font-mono">{checkModifier >= 0 ? `+${checkModifier}` : checkModifier}</strong>
+                  </span>
+                  {checkBreakdown && (
+                    <span className="text-[11px] text-slate-400 font-mono">{checkBreakdown}</span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1" role="group" aria-label="Modo de rolagem">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={checkModeType === 'NORMAL' ? 'default' : 'outline'}
+                    onClick={() => setCheckModeType('NORMAL')}
+                    className="h-7 px-2.5 text-xs"
+                  >
+                    Normal
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={checkModeType === 'ADVANTAGE' ? 'default' : 'outline'}
+                    onClick={() => setCheckModeType('ADVANTAGE')}
+                    className="h-7 px-2.5 text-xs"
+                  >
+                    Vantagem (2d20↑)
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={checkModeType === 'DISADVANTAGE' ? 'default' : 'outline'}
+                    onClick={() => setCheckModeType('DISADVANTAGE')}
+                    className="h-7 px-2.5 text-xs"
+                  >
+                    Desvantagem (2d20↓)
+                  </Button>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-3 pt-2 border-t border-border/40">
+                <div className="flex items-baseline gap-2">
+                  <span
+                    data-testid="check-roll-total"
+                    className={`text-4xl font-extrabold font-mono ${
+                      chosenCheckD20 === 20
+                        ? 'text-emerald-400'
+                        : chosenCheckD20 === 1
+                          ? 'text-red-400'
+                          : 'text-primary'
+                    }`}
+                  >
+                    {totalCheckResult !== null ? totalCheckResult : '-'}
+                  </span>
+                  {chosenCheckD20 === 20 && (
+                    <span className="text-xs font-bold uppercase tracking-wider text-emerald-400">
+                      Natural 20!
+                    </span>
+                  )}
+                  {chosenCheckD20 === 1 && (
+                    <span className="text-xs font-bold uppercase tracking-wider text-red-400">
+                      Natural 1!
+                    </span>
+                  )}
+                </div>
+
+                <Button type="button" size="sm" onClick={rollCheckD20}>
+                  <Dices className="w-4 h-4 mr-1.5" />
+                  Rolar d20
+                </Button>
+              </div>
+
+              {checkD20Rolls && (
+                <div className="text-xs font-mono text-slate-300 flex flex-wrap items-center gap-2 bg-black/30 px-3 py-2 rounded border border-border/30">
+                  <span>Dados:</span>
+                  {checkD20Rolls.map((val, idx) => {
+                    const isKept =
+                      checkD20Rolls.length === 1 ||
+                      (val === chosenCheckD20 && (idx === 0 || checkD20Rolls[0] !== chosenCheckD20));
+                    return (
+                      <span
+                        key={idx}
+                        className={`px-1.5 py-0.5 rounded ${
+                          isKept
+                            ? 'bg-primary/20 text-primary font-bold border border-primary/40'
+                            : 'text-slate-500 line-through'
+                        }`}
+                      >
+                        d20={val}
+                      </span>
+                    );
+                  })}
+                  <span className="text-slate-400">
+                    {checkModifier >= 0 ? `+ ${checkModifier}` : `- ${Math.abs(checkModifier)}`} ={' '}
+                    <strong className="text-white">{totalCheckResult}</strong>
+                  </span>
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
+          {/* 1. Attack Roll Section */}
           {hasAttackSection && (
             <div className="p-4 rounded-xl border border-primary/20 bg-background/50 flex items-center justify-between">
               <div>
                 <span className="text-xs text-muted-foreground">
                   {isAdvantage ? 'Ataque com Vantagem (2d20kh1' : 'Teste de Ataque (d20'}
-                  {attackBonus ? ` + ${attackBonus}` : ''}):
+                  {attackBonus ? ` ${attackBonus >= 0 ? `+ ${attackBonus}` : `- ${Math.abs(attackBonus)}`}` : ''}):
                 </span>
                 <div className="flex items-baseline gap-2">
                   <span
@@ -238,17 +540,81 @@ export function DiceRollerModal({
             </div>
           )}
 
-          {/* Healing or Damage Section */}
-          {hasEffectSection && (
-            <div
-              className={`p-4 rounded-xl border space-y-3 ${
-                isHealing
-                  ? 'border-emerald-500/30 bg-emerald-950/20'
-                  : 'border-red-500/20 bg-background/50'
-              }`}
-            >
-              {/* Optional toggles: versatile and conditionals */}
-              {!isHealing && (versatileDice || (damageRolls && damageRolls.some((r) => r.conditional))) && (
+          {/* 2. Saving Throw Section */}
+          {hasSaveSection && (
+            <div className="p-4 rounded-xl border border-amber-500/30 bg-amber-950/15 flex items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-300">
+                  <ShieldAlert className="w-3.5 h-3.5" />
+                  <span>
+                    Salvaguarda de {saveAbilityLabel}
+                    {saveDc != null ? ` • CD ${saveDc}` : ''}
+                  </span>
+                </div>
+                {saveEffectLabel && (
+                  <p className="text-[11px] text-muted-foreground mt-0.5">{saveEffectLabel}</p>
+                )}
+                <div className="flex items-baseline gap-2 mt-1">
+                  <span className="text-2xl font-extrabold font-mono text-amber-400">
+                    {saveD20Roll !== null ? saveD20Roll : '-'}
+                  </span>
+                  {saveD20Roll !== null && saveDc != null && (
+                    <span className="text-xs font-mono text-muted-foreground">
+                      (d20 natural vs CD {saveDc})
+                    </span>
+                  )}
+                </div>
+              </div>
+              <Button
+                size="sm"
+                onClick={rollSaveD20}
+                className="bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 font-semibold shrink-0"
+              >
+                Rolar Salvaguarda
+              </Button>
+            </div>
+          )}
+
+          {/* 3. Damage Section */}
+          {hasDamageSection && (
+            <div className="p-4 rounded-xl border border-red-500/20 bg-background/50 space-y-3">
+              {damageRolls &&
+                damageRolls.some((r) => r.damageTypeOptions && r.damageTypeOptions.length > 0) && (
+                  <div className="p-2.5 rounded-lg bg-background/70 border border-red-500/20 space-y-2 text-xs">
+                    {damageRolls.map((dr, idx) =>
+                      dr.damageTypeOptions && dr.damageTypeOptions.length > 0 ? (
+                        <div key={idx} className="flex items-center justify-between gap-2">
+                          <label
+                            htmlFor={`damage-type-select-${idx}`}
+                            className="text-slate-300 font-medium"
+                          >
+                            Tipo de Dano ({dr.diceFormula}):
+                          </label>
+                          <select
+                            id={`damage-type-select-${idx}`}
+                            aria-label={`Tipo de Dano (${dr.diceFormula})`}
+                            value={selectedDamageTypes[idx] || dr.damageTypeOptions[0]}
+                            onChange={(e) =>
+                              setSelectedDamageTypes((prev) => ({
+                                ...prev,
+                                [idx]: e.target.value,
+                              }))
+                            }
+                            className="rounded-md border border-red-500/30 bg-background px-2.5 py-1 text-xs text-foreground"
+                          >
+                            {dr.damageTypeOptions.map((opt) => (
+                              <option key={opt} value={opt}>
+                                {DAMAGE_TYPE_LABELS[opt] || opt}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      ) : null
+                    )}
+                  </div>
+                )}
+
+              {(versatileDice || (damageRolls && damageRolls.some((r) => r.conditional))) && (
                 <div className="p-2.5 rounded-lg bg-background/70 border border-red-500/20 space-y-1.5 text-xs">
                   {versatileDice && (
                     <label className="flex items-center gap-2 cursor-pointer select-none text-slate-300 hover:text-white">
@@ -258,7 +624,9 @@ export function DiceRollerModal({
                         onChange={(e) => setUseVersatile(e.target.checked)}
                         className="rounded border-slate-700 text-amber-500 focus:ring-0 accent-amber-500 cursor-pointer"
                       />
-                      <span>Usar 2 Mãos (Versátil: <strong className="font-mono text-amber-300">{versatileDice}</strong>)</span>
+                      <span>
+                        Usar 2 Mãos (Versátil: <strong className="font-mono text-amber-300">{versatileDice}</strong>)
+                      </span>
                     </label>
                   )}
                   {damageRolls &&
@@ -290,55 +658,34 @@ export function DiceRollerModal({
               <div className="flex items-center justify-between">
                 <div>
                   <span className="text-xs text-muted-foreground">
-                    {isHealing
-                      ? 'Recuperação de Vida'
-                      : 'Dano Total'}
-                    {damageRolls && damageRolls.length > 0 ? (
-                      ` (${damageRolls.map((r) => r.diceFormula).join(' + ')})`
-                    ) : damageFormula ? (
-                      ` (${damageFormula})`
-                    ) : null}:
+                    Dano Total
+                    {damageRolls && damageRolls.length > 0
+                      ? ` (${damageRolls.map((r) => r.diceFormula).join(' + ')})`
+                      : damageFormula
+                      ? ` (${damageFormula})`
+                      : ''}
+                    :
                   </span>
                   <div>
-                    <span
-                      className={`text-3xl font-extrabold font-mono ${
-                        isHealing ? 'text-emerald-400' : 'text-red-400'
-                      }`}
-                    >
-                      {effectResult !== null ? (isHealing ? `+${effectResult} PV` : effectResult) : '-'}
+                    <span className="text-3xl font-extrabold font-mono text-red-400">
+                      {damageResult !== null ? damageResult : '-'}
                     </span>
                   </div>
                 </div>
 
-                <div className="flex flex-col gap-1.5">
-                  <Button
-                    size="sm"
-                    onClick={rollEffect}
-                    className={
-                      isHealing
-                        ? 'bg-emerald-600 hover:bg-emerald-500 text-zinc-950 font-bold'
-                        : 'bg-red-500/20 hover:bg-red-500/30 border border-red-500/40 text-red-200 font-semibold'
-                    }
-                  >
-                    {isHealing ? 'Rolar Cura' : 'Rolar Dano'}
-                  </Button>
-                  {isHealing && effectResult !== null && onApplyHealing && (
-                    <Button
-                      size="sm"
-                      onClick={() => onApplyHealing(effectResult)}
-                      className="bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-extrabold shadow-md animate-pulse text-xs"
-                    >
-                      Aplicar aos PV (+{effectResult} PV)
-                    </Button>
-                  )}
-                </div>
+                <Button
+                  size="sm"
+                  onClick={rollDamage}
+                  className="bg-red-500/20 hover:bg-red-500/30 border border-red-500/40 text-red-200 font-semibold"
+                >
+                  Rolar Dano
+                </Button>
               </div>
 
-              {/* Detailed Breakdown for multi-dice rolls */}
-              {breakdownParts && breakdownParts.length > 0 && (
+              {damageBreakdown && damageBreakdown.length > 0 && (
                 <div className="pt-2 border-t border-red-500/20 space-y-1">
                   <span className="text-[11px] font-semibold text-slate-400">Detalhamento dos Dados:</span>
-                  {breakdownParts.map((part, idx) => (
+                  {damageBreakdown.map((part, idx) => (
                     <div
                       key={idx}
                       className="flex items-center justify-between text-xs bg-black/30 px-2.5 py-1.5 rounded border border-red-500/10 font-mono"
@@ -347,7 +694,7 @@ export function DiceRollerModal({
                         {part.label} ({part.formula}):
                       </span>
                       <span className="text-red-300 font-bold">
-                        [{part.rolls.join(', ')}]
+                        {part.rolls.length > 0 ? `[${part.rolls.join(', ')}]` : ''}
                         {part.bonus !== 0 ? ` ${part.bonus > 0 ? `+ ${part.bonus}` : `- ${Math.abs(part.bonus)}`}` : ''}
                         {' = '}
                         <strong className="text-white text-sm">{part.total}</strong>
@@ -357,6 +704,156 @@ export function DiceRollerModal({
                 </div>
               )}
             </div>
+          )}
+
+          {/* 4. Healing Section */}
+          {hasHealingSection && (
+            <div className="p-4 rounded-xl border border-emerald-500/30 bg-emerald-950/20 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <span className="text-xs text-muted-foreground">
+                    Recuperação de Vida
+                    {effectiveHealingRolls && effectiveHealingRolls.length > 0
+                      ? ` (${effectiveHealingRolls.map((r) => r.diceFormula).join(' + ')})`
+                      : damageFormula
+                      ? ` (${damageFormula})`
+                      : ''}
+                    :
+                  </span>
+                  <div>
+                    <span className="text-3xl font-extrabold font-mono text-emerald-400">
+                      {healingResult !== null ? `+${healingResult} PV` : '-'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-1.5 items-end">
+                  <Button
+                    size="sm"
+                    onClick={rollHealing}
+                    className="bg-emerald-600 hover:bg-emerald-500 text-zinc-950 font-bold"
+                  >
+                    Rolar Cura
+                  </Button>
+                  {healingAppliedAmount !== null ? (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-300">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      Aplicado automaticamente (+{healingAppliedAmount} PV)
+                    </span>
+                  ) : (
+                    !autoApplyHealing &&
+                    healingResult !== null &&
+                    onApplyHealing && (
+                      <Button
+                        size="sm"
+                        onClick={() => {
+                          onApplyHealing(healingResult);
+                          setHealingAppliedAmount(healingResult);
+                        }}
+                        className="bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-extrabold shadow-md text-xs"
+                      >
+                        Aplicar aos PV (+{healingResult} PV)
+                      </Button>
+                    )
+                  )}
+                </div>
+              </div>
+
+              {healingBreakdown && healingBreakdown.length > 0 && (
+                <div className="pt-2 border-t border-emerald-500/20 space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-400">Detalhamento da Cura:</span>
+                  {healingBreakdown.map((part, idx) => (
+                    <div
+                      key={idx}
+                      className="flex items-center justify-between text-xs bg-black/30 px-2.5 py-1.5 rounded border border-emerald-500/10 font-mono"
+                    >
+                      <span className="text-slate-300">
+                        {part.label} ({part.formula}):
+                      </span>
+                      <span className="text-emerald-300 font-bold">
+                        {part.rolls.length > 0 ? `[${part.rolls.join(', ')}]` : ''}
+                        {part.bonus !== 0 ? ` ${part.bonus > 0 ? `+ ${part.bonus}` : `- ${Math.abs(part.bonus)}`}` : ''}
+                        {' = '}
+                        <strong className="text-white text-sm">{part.total}</strong>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 5. Temporary HP (THP) Section */}
+          {hasTempHpSection && (
+            <div className="p-4 rounded-xl border border-sky-500/30 bg-sky-950/20 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <span className="text-xs text-muted-foreground">
+                    PV Temporários ({tempHpRolls!.map((r) => r.diceFormula).join(' + ')}):
+                  </span>
+                  <div>
+                    <span className="text-3xl font-extrabold font-mono text-sky-400">
+                      {tempHpResult !== null ? `+${tempHpResult} PV Temp` : '-'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-1.5 items-end">
+                  <Button
+                    size="sm"
+                    onClick={rollTempHp}
+                    className="bg-sky-600 hover:bg-sky-500 text-zinc-950 font-bold"
+                  >
+                    Rolar PV Temporários
+                  </Button>
+                  {tempHpAppliedAmount !== null ? (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-300">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      Aplicado automaticamente (+{tempHpAppliedAmount} PV Temp)
+                    </span>
+                  ) : (
+                    !autoApplyTempHp &&
+                    tempHpResult !== null &&
+                    onApplyTempHp && (
+                      <Button
+                        size="sm"
+                        onClick={() => {
+                          onApplyTempHp(tempHpResult);
+                          setTempHpAppliedAmount(tempHpResult);
+                        }}
+                        className="bg-sky-500 hover:bg-sky-400 text-zinc-950 font-extrabold shadow-md text-xs"
+                      >
+                        Aplicar PV Temp (+{tempHpResult})
+                      </Button>
+                    )
+                  )}
+                </div>
+              </div>
+
+              {tempHpBreakdown && tempHpBreakdown.length > 0 && (
+                <div className="pt-2 border-t border-sky-500/20 space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-400">Detalhamento dos PV Temp:</span>
+                  {tempHpBreakdown.map((part, idx) => (
+                    <div
+                      key={idx}
+                      className="flex items-center justify-between text-xs bg-black/30 px-2.5 py-1.5 rounded border border-sky-500/10 font-mono"
+                    >
+                      <span className="text-slate-300">
+                        {part.label} ({part.formula}):
+                      </span>
+                      <span className="text-sky-300 font-bold">
+                        {part.rolls.length > 0 ? `[${part.rolls.join(', ')}]` : ''}
+                        {part.bonus !== 0 ? ` ${part.bonus > 0 ? `+ ${part.bonus}` : `- ${Math.abs(part.bonus)}`}` : ''}
+                        {' = '}
+                        <strong className="text-white text-sm">{part.total}</strong>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+            </>
           )}
         </div>
       </DialogContent>

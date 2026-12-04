@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from './client';
 import { translateReferenceName } from '@/lib/srd-translations';
 import { ChargeType, ChargeRecoveryType } from './encyclopedia';
+import type { CharacterSpellSlot, CombatState } from './grimoire';
 
 export type Ruleset = 'SRD_2014' | 'SRD_2024' | 'HOMEBREW';
 export type AbilityScoreMethod = 'STANDARD_ARRAY' | 'POINT_BUY' | 'ROLLED';
@@ -58,12 +59,17 @@ export interface ReferenceBackground {
 
 export interface CharacterClassSummary {
   classProgressionId?: string;
+  archetypeId?: string;
+  subclassId?: string | null;
   className: string;
   subclassName?: string | null;
   classLevel: number;
   hitDie?: string;
   hitDiceSpent?: number;
   availableHitDice?: number;
+  spellcastingType?: string;
+  spellcastingAbility?: string | null;
+  spellPreparationType?: string;
 }
 
 export interface CharacterSummary {
@@ -112,6 +118,20 @@ export interface ClassProgressionPayload {
   classLevel: number;
 }
 
+export type EquipmentSlot =
+  | 'CHEST'
+  | 'GLOVES'
+  | 'BOOTS'
+  | 'HELMET'
+  | 'PANTS'
+  | 'LEFT_HAND'
+  | 'RIGHT_HAND'
+  | 'CLOAK'
+  | 'RING_1'
+  | 'RING_2'
+  | 'NECKLACE'
+  | 'TRINKET';
+
 export interface CharacterItem {
   id: string;
   characterId: string;
@@ -125,11 +145,13 @@ export interface CharacterItem {
   attunement: boolean;
   cost?: string;
   weight?: string;
+  weightKg?: number;
   description?: string;
   slug?: string;
   ruleset?: string;
   quantity: number;
   equipped: boolean;
+  equippedSlot?: EquipmentSlot | string | null;
   attuned: boolean;
   mechanicalProperties?: any;
 }
@@ -159,6 +181,7 @@ export interface DamageRollItem {
   diceType?: number;
   diceFormula?: string;
   damageType: string;
+  damageTypeOptions?: string[];
   bonusModifier?: number;
   conditional?: boolean;
   conditionNote?: string | null;
@@ -222,6 +245,15 @@ export interface CharacterResponse {
   feats?: CharacterFeat[];
   actions?: CharacterAction[];
   exhaustion?: number;
+  allowAbilityReroll?: boolean;
+  spellSlots?: CharacterSpellSlot[];
+  combatState?: CombatState | null;
+  carriedWeightKg?: number;
+  carryingCapacityKg?: number;
+  encumberedThresholdKg?: number | null;
+  heavilyEncumberedThresholdKg?: number | null;
+  encumbranceStatus?: 'NORMAL' | 'ENCUMBERED' | 'HEAVILY_ENCUMBERED' | 'OVER_CAPACITY' | string;
+  effectiveSpeed?: number;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -427,8 +459,9 @@ export async function deleteCharacter(id: string): Promise<void> {
   });
 }
 
-export async function rollAbilityScores(): Promise<AbilityRollResponse> {
-  return apiFetch<AbilityRollResponse>('/api/characters/ability-rolls', {
+export async function rollAbilityScores(forceNew = false): Promise<AbilityRollResponse> {
+  const query = forceNew ? '?forceNew=true' : '';
+  return apiFetch<AbilityRollResponse>(`/api/characters/ability-rolls${query}`, {
     method: 'POST',
   });
 }
@@ -589,7 +622,7 @@ export function useUpdateCharacterNote(characterId: string) {
 
 export function useRollAbilityScores() {
   return useMutation({
-    mutationFn: () => rollAbilityScores(),
+    mutationFn: (forceNew?: boolean) => rollAbilityScores(forceNew),
   });
 }
 
@@ -795,6 +828,7 @@ export interface UpdateCurrencyPayload {
 
 export interface UpdateCharacterItemPayload {
   equipped?: boolean;
+  equippedSlot?: EquipmentSlot | string | null;
   attuned?: boolean;
   quantity?: number;
 }
@@ -967,3 +1001,63 @@ export const DND_SKILLS: DndSkillDefinition[] = [
   { id: 'stealth', enName: 'Stealth', ptName: 'Furtividade', ability: 'dexterity' },
   { id: 'survival', enName: 'Survival', ptName: 'Sobrevivência', ability: 'wisdom' },
 ];
+
+export async function rerollAbilityScores(
+  id: string,
+  abilityScores?: Partial<CharacterAbilityScores>
+): Promise<CharacterResponse> {
+  return apiFetch<CharacterResponse>(`/api/characters/${id}/reroll-ability-scores`, {
+    method: 'POST',
+    body: JSON.stringify({ abilityScores }),
+  });
+}
+
+export async function updateRerollPermission(
+  id: string,
+  allowAbilityReroll: boolean
+): Promise<CharacterResponse> {
+  return apiFetch<CharacterResponse>(`/api/characters/${id}/reroll-permission`, {
+    method: 'PATCH',
+    body: JSON.stringify({ allowAbilityReroll }),
+  });
+}
+
+export function useRerollAbilityScores() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      abilityScores,
+    }: {
+      id: string;
+      abilityScores?: Partial<CharacterAbilityScores>;
+    }) => rerollAbilityScores(id, abilityScores),
+    onSuccess: (updated, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['characters'] });
+      queryClient.invalidateQueries({ queryKey: ['characters', variables.id] });
+      if (updated?.id) {
+        queryClient.setQueryData(['characters', updated.id], updated);
+      }
+    },
+  });
+}
+
+export function useUpdateRerollPermission() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      allowAbilityReroll,
+    }: {
+      id: string;
+      allowAbilityReroll: boolean;
+    }) => updateRerollPermission(id, allowAbilityReroll),
+    onSuccess: (updated, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['characters'] });
+      queryClient.invalidateQueries({ queryKey: ['characters', variables.id] });
+      if (updated?.id) {
+        queryClient.setQueryData(['characters', updated.id], updated);
+      }
+    },
+  });
+}

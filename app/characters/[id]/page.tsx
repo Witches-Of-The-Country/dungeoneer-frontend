@@ -25,9 +25,11 @@ import {
   Camera,
   Moon,
   Sunrise,
+  AlertTriangle,
 } from "lucide-react";
 import { toast } from "sonner";
 import { processAvatarImage } from "@/lib/image-upload";
+import { formatSpeed } from "@/lib/utils";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -59,8 +61,11 @@ import { AddXpModal } from "@/components/character-sheet/add-xp-modal";
 import { LevelUpWizardModal } from "@/components/character-sheet/level-up-wizard-modal";
 import { InventoryTab } from "@/components/character-sheet/inventory-tab";
 import { FeatsTab } from "@/components/character-sheet/feats-tab";
+import { SpellsTab } from "@/components/character-sheet/spells-tab";
+import { StatusEffectsBar } from "@/components/character-sheet/status-effects-bar";
 import { ActionsTab } from "@/components/character-sheet/actions-tab";
 import { RestModal } from "@/components/character-sheet/rest-modal";
+import { DiceRollerModal } from "@/components/character-sheet/dice-roller-modal";
 
 type SheetTab =
   | "Resumo"
@@ -106,6 +111,14 @@ export default function CharacterSheetPage() {
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [damageAmount, setDamageAmount] = useState("");
   const [healAmount, setHealAmount] = useState("");
+  const [tempHpAmount, setTempHpAmount] = useState("");
+  const [checkModal, setCheckModal] = useState<{
+    open: boolean;
+    title: string;
+    typeLabel: string;
+    modifier: number;
+    breakdown: string;
+  } | null>(null);
   const autoOpenedForCharacterRef = useRef<string | null>(null);
 
   const handleAvatarFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -179,23 +192,36 @@ export default function CharacterSheetPage() {
   }
 
   const handleAdjustHp = async (delta: number) => {
-    const nextHp = Math.min(
-      character.hitPointsMax,
-      Math.max(0, character.hitPointsCurrent + delta)
-    );
-    if (nextHp === character.hitPointsCurrent) return;
+    let nextCurrent = character.hitPointsCurrent;
+    let nextTemp = character.hitPointsTemp ?? 0;
+
+    if (delta < 0) {
+      const damage = Math.abs(delta);
+      const absorbedByTemp = Math.min(nextTemp, damage);
+      nextTemp = nextTemp - absorbedByTemp;
+      const remainingDamage = damage - absorbedByTemp;
+      nextCurrent = Math.max(0, nextCurrent - remainingDamage);
+    } else if (delta > 0) {
+      nextCurrent = Math.min(character.hitPointsMax, nextCurrent + delta);
+    }
+
+    if (nextCurrent === character.hitPointsCurrent && nextTemp === (character.hitPointsTemp ?? 0)) return;
 
     try {
       await updateMutation.mutateAsync({
         id: character.id,
         payload: {
           name: character.name,
-          hitPointsCurrent: nextHp,
-          hitPointsTemp: character.hitPointsTemp,
+          hitPointsCurrent: nextCurrent,
+          hitPointsTemp: nextTemp,
           notes: character.notes ?? "",
         },
       });
-      toast.success(`Pontos de Vida atualizados: ${nextHp} / ${character.hitPointsMax}`);
+      toast.success(
+        delta < 0
+          ? `Dano aplicado! Vida atual: ${nextCurrent}/${character.hitPointsMax} PV (PV Temp: ${nextTemp})`
+          : `Cura aplicada! Vida atual: ${nextCurrent}/${character.hitPointsMax} PV`
+      );
     } catch {
       // handled by apiFetch
     }
@@ -214,6 +240,30 @@ export default function CharacterSheetPage() {
     if (!isNaN(amount) && amount > 0) {
       handleAdjustHp(amount);
       setHealAmount("");
+    }
+  };
+
+  const parsedTempHp = tempHpAmount.trim() === "" ? NaN : Number(tempHpAmount.trim());
+  const isTempHpInputValid =
+    tempHpAmount.trim() !== "" && !isNaN(parsedTempHp) && parsedTempHp >= 0;
+
+  const handleApplyTempHp = async () => {
+    if (!isTempHpInputValid) return;
+    const nextTemp = Math.max(0, Math.floor(parsedTempHp));
+    try {
+      await updateMutation.mutateAsync({
+        id: character.id,
+        payload: {
+          name: character.name,
+          hitPointsCurrent: character.hitPointsCurrent,
+          hitPointsTemp: nextTemp,
+          notes: character.notes ?? "",
+        },
+      });
+      setTempHpAmount("");
+      toast.success(`PV Temporários definidos para ${nextTemp}.`);
+    } catch {
+      // handled by apiFetch
     }
   };
 
@@ -239,9 +289,10 @@ export default function CharacterSheetPage() {
   );
 
   const proficientSkillsLower = new Set(
-    (character.background?.skillProficiencies ?? []).map((s) =>
-      s.trim().toLowerCase()
-    )
+    [
+      ...(character.background?.skillProficiencies ?? []),
+      ...(character.skillProficiencies ?? []),
+    ].map((s) => s.trim().toLowerCase())
   );
 
   return (
@@ -399,6 +450,47 @@ export default function CharacterSheetPage() {
         </CardContent>
       </Card>
 
+      {/* Cross-Tab Encumbrance Warning Banner */}
+      {character.encumbranceStatus && character.encumbranceStatus !== "NORMAL" && (
+        <div
+          data-testid="encumbrance-warning-banner"
+          role="alert"
+          className={`flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl border text-xs ${
+            character.encumbranceStatus === "OVER_CAPACITY"
+              ? "bg-red-950/60 border-red-500/50 text-red-200"
+              : character.encumbranceStatus === "HEAVILY_ENCUMBERED"
+                ? "bg-orange-950/60 border-orange-500/50 text-orange-200"
+                : "bg-amber-950/60 border-amber-500/50 text-amber-200"
+          }`}
+        >
+          <div className="flex items-center gap-2.5">
+            <AlertTriangle className="w-4 h-4 shrink-0 text-amber-400" />
+            <div>
+              <span className="font-bold">
+                {character.encumbranceStatus === "OVER_CAPACITY"
+                  ? "Capacidade de Carga Excedida"
+                  : character.encumbranceStatus === "HEAVILY_ENCUMBERED"
+                    ? "Muito Sobrecarregado"
+                    : "Sobrecarregado"}
+                :
+              </span>{" "}
+              <span className="font-mono">
+                {(character.carriedWeightKg ?? 0).toFixed(1).replace(".", ",")} /{" "}
+                {(character.carryingCapacityKg ?? 0).toFixed(1).replace(".", ",")} kg
+              </span>
+              {" • "}
+              <span>
+                {character.encumbranceStatus === "OVER_CAPACITY"
+                  ? "Deslocamento reduzido para 1,5m (5 pés)."
+                  : character.encumbranceStatus === "HEAVILY_ENCUMBERED"
+                    ? "Deslocamento -6m (-20 pés). Desvantagem em testes, ataques e resistências de FOR, DES e CON."
+                    : "Deslocamento -3m (-10 pés)."}
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* 8-Tab Navigation Bar */}
       <div
         role="tablist"
@@ -463,7 +555,9 @@ export default function CharacterSheetPage() {
                   variant="outline"
                   aria-label="Reduzir PV"
                   disabled={
-                    updateMutation.isPending || character.hitPointsCurrent <= 0
+                    updateMutation.isPending ||
+                    (character.hitPointsCurrent <= 0 &&
+                      (character.hitPointsTemp ?? 0) <= 0)
                   }
                   onClick={() => handleAdjustHp(-1)}
                   className="flex-1 border-red-900/50 bg-slate-950 hover:bg-red-950/40 text-red-300"
@@ -498,7 +592,9 @@ export default function CharacterSheetPage() {
                     variant="outline"
                     aria-label="Aplicar Dano"
                     disabled={
-                      updateMutation.isPending || character.hitPointsCurrent <= 0
+                      updateMutation.isPending ||
+                    (character.hitPointsCurrent <= 0 &&
+                      (character.hitPointsTemp ?? 0) <= 0)
                     }
                     onClick={handleApplyDamage}
                     className="h-8 px-2.5 border-red-900/50 bg-slate-950 hover:bg-red-950/40 text-red-400"
@@ -555,6 +651,38 @@ export default function CharacterSheetPage() {
                   </Button>
                 </div>
               </div>
+
+              {/* Linha 3: PV Temporários (THP) */}
+              <div className="flex items-center gap-2 pt-1 border-t border-slate-800/70">
+                <Input
+                  type="number"
+                  min={0}
+                  step={1}
+                  placeholder="PV Temp"
+                  data-testid="input-temp-hp"
+                  aria-label="Valor de PV Temporários"
+                  value={tempHpAmount}
+                  onChange={(e) => setTempHpAmount(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleApplyTempHp();
+                    }
+                  }}
+                  className="h-8 text-xs bg-slate-950 border-amber-900/40 text-amber-200 placeholder:text-slate-500 font-mono flex-1"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  data-testid="btn-apply-temp-hp"
+                  disabled={updateMutation.isPending || !isTempHpInputValid}
+                  onClick={handleApplyTempHp}
+                  className="h-8 px-3 border-amber-800/50 bg-slate-950 hover:bg-amber-950/40 text-amber-300 text-xs font-semibold shrink-0"
+                >
+                  Definir PV Temp
+                </Button>
+              </div>
             </CardContent>
           </Card>
 
@@ -593,9 +721,40 @@ export default function CharacterSheetPage() {
                 <span className="text-[11px] text-slate-400 block flex items-center justify-center gap-1">
                   <Footprints className="w-3 h-3" /> Deslocamento
                 </span>
-                <span className="text-xl font-mono font-bold text-amber-100">
-                  {character.speed} pés
+                <span
+                  data-testid="sheet-speed"
+                  className={`block font-mono font-bold ${
+                    character.effectiveSpeed !== undefined &&
+                    character.effectiveSpeed < character.speed
+                      ? "text-amber-400"
+                      : "text-amber-100"
+                  }`}
+                >
+                  {(() => {
+                    const formatted =
+                      (character.effectiveSpeed ?? character.speed) === 0
+                        ? "0m (0 pés)"
+                        : formatSpeed(character.effectiveSpeed ?? character.speed);
+                    const splitIdx = formatted.indexOf(" (");
+                    if (splitIdx === -1) return formatted;
+                    return (
+                      <>
+                        <span className="block text-xl leading-tight">
+                          {formatted.slice(0, splitIdx)}
+                        </span>{" "}
+                        <span className="block text-xs font-normal text-slate-400">
+                          {formatted.slice(splitIdx + 1)}
+                        </span>
+                      </>
+                    );
+                  })()}
                 </span>
+                {character.effectiveSpeed !== undefined &&
+                  character.effectiveSpeed < character.speed && (
+                    <span className="block text-[10px] text-amber-300/80 font-mono">
+                      Base: {formatSpeed(character.speed)}
+                    </span>
+                  )}
               </div>
               <div className="p-3 rounded-lg bg-slate-950/80 border border-amber-900/30 text-center">
                 <span className="text-[11px] text-slate-400 block flex items-center justify-center gap-1">
@@ -666,7 +825,35 @@ export default function CharacterSheetPage() {
                 return (
                   <div
                     key={key}
-                    className="flex items-center justify-between px-3 py-1.5 rounded-lg bg-slate-950/70 border border-slate-800/80 text-xs"
+                    role="button"
+                    tabIndex={0}
+                    data-testid={`save-row-${key}`}
+                    onClick={() =>
+                      setCheckModal({
+                        open: true,
+                        title: `Resistência de ${label.full}`,
+                        typeLabel: "Teste de Resistência",
+                        modifier: totalSave,
+                        breakdown: isProf
+                          ? `Modificador ${formatModifier(baseMod)} + Proficiência +${character.proficiencyBonus}`
+                          : `Modificador ${formatModifier(baseMod)} (sem proficiência)`,
+                      })
+                    }
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setCheckModal({
+                          open: true,
+                          title: `Resistência de ${label.full}`,
+                          typeLabel: "Teste de Resistência",
+                          modifier: totalSave,
+                          breakdown: isProf
+                            ? `Modificador ${formatModifier(baseMod)} + Proficiência +${character.proficiencyBonus}`
+                            : `Modificador ${formatModifier(baseMod)} (sem proficiência)`,
+                        });
+                      }
+                    }}
+                    className="flex items-center justify-between px-3 py-1.5 rounded-lg bg-slate-950/70 border border-slate-800/80 text-xs cursor-pointer hover:border-amber-500/50 hover:bg-slate-900/90 transition-colors"
                   >
                     <div className="flex items-center gap-2">
                       <span
@@ -703,8 +890,31 @@ export default function CharacterSheetPage() {
             return (
               <Card
                 key={key}
+                role="button"
+                tabIndex={0}
                 data-testid={`sheet-ability-card-${key}`}
-                className="bg-slate-900/85 border border-amber-900/40 text-center shadow-xl"
+                onClick={() =>
+                  setCheckModal({
+                    open: true,
+                    title: `Teste de ${label.full}`,
+                    typeLabel: "Teste de Atributo",
+                    modifier: mod,
+                    breakdown: `Atributo ${score} (${formatModifier(mod)})`,
+                  })
+                }
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setCheckModal({
+                      open: true,
+                      title: `Teste de ${label.full}`,
+                      typeLabel: "Teste de Atributo",
+                      modifier: mod,
+                      breakdown: `Atributo ${score} (${formatModifier(mod)})`,
+                    });
+                  }
+                }}
+                className="bg-slate-900/85 border border-amber-900/40 text-center shadow-xl cursor-pointer hover:border-amber-500/60 hover:bg-slate-900 transition-colors"
               >
                 <CardHeader className="pb-2">
                   <CardTitle className="text-sm font-serif text-amber-400 uppercase tracking-wider">
@@ -769,8 +979,35 @@ export default function CharacterSheetPage() {
                 return (
                   <div
                     key={skill.id}
+                    role="button"
+                    tabIndex={0}
                     data-testid={`skill-row-${skill.id}`}
-                    className="flex items-center justify-between p-3 rounded-lg bg-slate-950/80 border border-amber-900/30"
+                    onClick={() =>
+                      setCheckModal({
+                        open: true,
+                        title: `Perícia: ${skill.ptName}`,
+                        typeLabel: "Teste de Perícia",
+                        modifier: totalMod,
+                        breakdown: isProf
+                          ? `${ABILITY_LABELS[skill.ability].short} ${formatModifier(abilityMod)} + Proficiência +${character.proficiencyBonus}`
+                          : `${ABILITY_LABELS[skill.ability].short} ${formatModifier(abilityMod)} (sem proficiência)`,
+                      })
+                    }
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setCheckModal({
+                          open: true,
+                          title: `Perícia: ${skill.ptName}`,
+                          typeLabel: "Teste de Perícia",
+                          modifier: totalMod,
+                          breakdown: isProf
+                            ? `${ABILITY_LABELS[skill.ability].short} ${formatModifier(abilityMod)} + Proficiência +${character.proficiencyBonus}`
+                            : `${ABILITY_LABELS[skill.ability].short} ${formatModifier(abilityMod)} (sem proficiência)`,
+                        });
+                      }
+                    }}
+                    className="flex items-center justify-between p-3 rounded-lg bg-slate-950/80 border border-amber-900/30 cursor-pointer hover:border-amber-500/50 hover:bg-slate-900 transition-colors"
                   >
                     <div className="flex items-center gap-2.5">
                       <span
@@ -869,25 +1106,27 @@ export default function CharacterSheetPage() {
         </div>
       )}
 
-      {/* PLACEHOLDER TAB: MAGIAS */}
+      {/* TAB: MAGIAS */}
       {activeTab === "Magias" && (
-        <div className="space-y-6">
-          <Card className="bg-slate-900/80 border border-amber-900/40 shadow-xl text-center py-12 px-6">
-            <CardHeader className="items-center space-y-3">
-              <div className="w-14 h-14 rounded-full bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400">
-                <BookOpen className="w-7 h-7" />
-              </div>
-              <span className="px-3 py-1 rounded-full text-xs font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">
-                Em breve
-              </span>
-              <CardTitle className="text-2xl font-serif text-amber-100">
-                Grimório de Magias em Desenvolvimento
-              </CardTitle>
-              <CardDescription className="text-slate-400 max-w-md mx-auto">
-                O módulo completo de preparação e slots de magias será desbloqueado nas próximas atualizações.
-              </CardDescription>
-            </CardHeader>
-          </Card>
+        <div className="space-y-4">
+          <StatusEffectsBar
+            characterId={character.id}
+            ruleset={character.ruleset}
+            activeEffects={character.combatState?.activeStatusEffects ?? []}
+          />
+          <SpellsTab
+            characterId={character.id}
+            ruleset={character.ruleset}
+            spellSlots={character.spellSlots ?? []}
+            canAct={character.combatState?.canAct ?? true}
+            classes={character.classes ?? []}
+            characterLevel={character.level}
+            abilityScores={character.abilityScores}
+            proficiencyBonus={character.proficiencyBonus}
+            hitPointsCurrent={character.hitPointsCurrent}
+            hitPointsMax={character.hitPointsMax}
+            hitPointsTemp={character.hitPointsTemp}
+          />
         </div>
       )}
 
@@ -908,6 +1147,16 @@ export default function CharacterSheetPage() {
         onClose={() => setShowRestModal(false)}
         character={character}
         initialMode={restModalMode}
+      />
+
+      <DiceRollerModal
+        isOpen={!!checkModal?.open}
+        onClose={() => setCheckModal(null)}
+        title={checkModal?.title ?? "Teste de d20"}
+        mode="CHECK"
+        checkTypeLabel={checkModal?.typeLabel}
+        checkModifier={checkModal?.modifier ?? 0}
+        checkBreakdown={checkModal?.breakdown}
       />
 
       <DeleteCharacterModal
