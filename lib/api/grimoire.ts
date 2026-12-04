@@ -207,8 +207,47 @@ export function useUpdateSpellSlot(characterId: string) {
         method: 'PATCH',
         body: JSON.stringify(payload),
       }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['characters', characterId] });
+    onMutate: async (payload) => {
+      await qc.cancelQueries({ queryKey: ['characters', characterId] });
+      const previous = qc.getQueryData<any>(['characters', characterId]);
+      if (previous && Array.isArray(previous.spellSlots)) {
+        qc.setQueryData(['characters', characterId], {
+          ...previous,
+          spellSlots: previous.spellSlots.map((slot: CharacterSpellSlot) => {
+            if (slot.slotType === payload.slotType && slot.spellLevel === payload.spellLevel) {
+              const nextMax = payload.slotsMax ?? slot.slotsMax;
+              const nextUsed = payload.slotsUsed ?? slot.slotsUsed;
+              return {
+                ...slot,
+                slotsMax: nextMax,
+                slotsUsed: nextUsed,
+                slotsRemaining: Math.max(0, nextMax - nextUsed),
+                isManualOverride: payload.isManualOverride ?? slot.isManualOverride,
+              };
+            }
+            return slot;
+          }),
+        });
+      }
+      return { previous };
+    },
+    onError: (_err, _payload, context) => {
+      if (context?.previous) {
+        qc.setQueryData(['characters', characterId], context.previous);
+      }
+    },
+    onSuccess: (updatedSlot) => {
+      qc.setQueryData(['characters', characterId], (prev: any) => {
+        if (!prev || !Array.isArray(prev.spellSlots) || !updatedSlot) return prev;
+        return {
+          ...prev,
+          spellSlots: prev.spellSlots.map((slot: CharacterSpellSlot) =>
+            slot.slotType === updatedSlot.slotType && slot.spellLevel === updatedSlot.spellLevel
+              ? updatedSlot
+              : slot
+          ),
+        };
+      });
     },
   });
 }
@@ -220,8 +259,14 @@ export function useResetSpellSlots(characterId: string) {
       apiFetch<CharacterSpellSlot[]>(`/api/characters/${characterId}/spell-slots/reset`, {
         method: 'POST',
       }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['characters', characterId] });
+    onSuccess: (updatedSlots) => {
+      if (Array.isArray(updatedSlots)) {
+        qc.setQueryData(['characters', characterId], (prev: any) =>
+          prev ? { ...prev, spellSlots: updatedSlots } : prev
+        );
+      } else {
+        qc.invalidateQueries({ queryKey: ['characters', characterId] });
+      }
     },
   });
 }
@@ -261,8 +306,14 @@ export function useTickStatusEffects(characterId: string) {
   return useMutation({
     mutationFn: () =>
       apiFetch<CombatState>(`/api/characters/${characterId}/status-effects/tick`, { method: 'POST' }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['characters', characterId] });
+    onSuccess: (combatState) => {
+      if (combatState) {
+        qc.setQueryData(['characters', characterId], (prev: any) =>
+          prev ? { ...prev, combatState } : prev
+        );
+      } else {
+        qc.invalidateQueries({ queryKey: ['characters', characterId] });
+      }
     },
   });
 }

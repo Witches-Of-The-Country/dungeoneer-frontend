@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useContext, useEffect, useState } from 'react';
+import { QueryClientContext } from '@tanstack/react-query';
 import {
   Dialog,
   DialogContent,
@@ -78,6 +79,7 @@ export function ClassDetailModal({
   onReject,
   isModerating,
 }: ClassDetailModalProps) {
+  const queryClient = useContext(QueryClientContext);
   const [loading, setLoading] = useState(false);
   const [featuresByLevel, setFeaturesByLevel] = useState<Record<number, Feat[]>>({});
   const [subclasses, setSubclasses] = useState<Subclass[]>([]);
@@ -99,35 +101,42 @@ export function ClassDetailModal({
 
     const prevFetchLevels: Record<number, Feat[]> = {};
 
-    Promise.all([
-      fetchSubclasses(archetype.id, archetype.ruleset).catch(() => []),
-      ...LEVELS_1_TO_20.map(async (lvl) => {
-        const feats = await fetchProgressionFeats(archetype.id, lvl).catch(() => []);
-        return { lvl, feats: feats || [] };
-      }),
-    ])
-      .then((results) => {
-        if (!active) return;
-        const srdSubs = (results[0] as Subclass[]) || [];
-        const seenSubs = new Set<string>();
-        const mergedSubs = srdSubs.filter((s) => {
-          if (!s?.id || seenSubs.has(s.id)) return false;
-          seenSubs.add(s.id);
-          return true;
-        });
-        setSubclasses(mergedSubs);
+    const loadClassData = async () => {
+      const [srdSubs, ...levelEntries] = await Promise.all([
+        fetchSubclasses(archetype.id, archetype.ruleset).catch(() => [] as Subclass[]),
+        ...LEVELS_1_TO_20.map(async (lvl) => {
+          const feats = await fetchProgressionFeats(archetype.id, lvl).catch(() => []);
+          return { lvl, feats: feats || [] };
+        }),
+      ]);
+      const seenSubs = new Set<string>();
+      const mergedSubs = (srdSubs || []).filter((s) => {
+        if (!s?.id || seenSubs.has(s.id)) return false;
+        seenSubs.add(s.id);
+        return true;
+      });
+      const nextFeaturesByLevel: Record<number, Feat[]> = {};
+      for (const entry of levelEntries) {
+        const prevIds = new Set((prevFetchLevels[entry.lvl - 1] || []).map((f) => f.id));
+        prevFetchLevels[entry.lvl] = entry.feats;
+        nextFeaturesByLevel[entry.lvl] = entry.feats.filter((f) => !prevIds.has(f.id));
+      }
+      return { mergedSubs, nextFeaturesByLevel };
+    };
 
-        const levelEntries = results.slice(1) as Array<{ lvl: number; feats: Feat[] }>;
-        for (const entry of levelEntries) {
-          // Only keep features newly unlocked at this exact level compared to previous level
-          const prevIds = new Set(
-            (prevFetchLevels[entry.lvl - 1] || []).map((f) => f.id)
-          );
-          prevFetchLevels[entry.lvl] = entry.feats;
-          const newlyUnlocked = entry.feats.filter((f) => !prevIds.has(f.id));
-          prevFetchLevels[entry.lvl] = entry.feats;
-          setFeaturesByLevel((prev) => ({ ...prev, [entry.lvl]: newlyUnlocked }));
-        }
+    const classPromise = queryClient
+      ? queryClient.fetchQuery({
+          queryKey: ['reference', 'class-detail', archetype.id, archetype.ruleset],
+          staleTime: 1000 * 60 * 30,
+          queryFn: loadClassData,
+        })
+      : loadClassData();
+
+    classPromise
+      .then(({ mergedSubs, nextFeaturesByLevel }) => {
+        if (!active) return;
+        setSubclasses(mergedSubs);
+        setFeaturesByLevel(nextFeaturesByLevel);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -148,22 +157,33 @@ export function ClassDetailModal({
 
     if (nextState && !subclassFeaturesById[sc.id]) {
       try {
-        const allLvlResults = await Promise.all(
-          LEVELS_1_TO_20.map(async (lvl) => {
-            const feats = await fetchSubclassProgressionFeats(sc.id, lvl).catch(() => []);
-            return { lvl, feats: feats || [] };
-          })
-        );
-        const collected: Array<{ level: number; feat: Feat }> = [];
-        const seenFeatIds = new Set<string>();
-        for (const r of allLvlResults) {
-          for (const f of r.feats) {
-            if (!seenFeatIds.has(f.id)) {
-              seenFeatIds.add(f.id);
-              collected.push({ level: r.lvl, feat: f });
+        const loadSubclassData = async () => {
+          const allLvlResults = await Promise.all(
+            LEVELS_1_TO_20.map(async (lvl) => {
+              const feats = await fetchSubclassProgressionFeats(sc.id, lvl).catch(() => []);
+              return { lvl, feats: feats || [] };
+            })
+          );
+          const items: Array<{ level: number; feat: Feat }> = [];
+          const seenFeatIds = new Set<string>();
+          for (const r of allLvlResults) {
+            for (const f of r.feats) {
+              if (!seenFeatIds.has(f.id)) {
+                seenFeatIds.add(f.id);
+                items.push({ level: r.lvl, feat: f });
+              }
             }
           }
-        }
+          return items;
+        };
+
+        const collected = queryClient
+          ? await queryClient.fetchQuery({
+              queryKey: ['reference', 'subclass-detail', sc.id],
+              staleTime: 1000 * 60 * 30,
+              queryFn: loadSubclassData,
+            })
+          : await loadSubclassData();
         setSubclassFeaturesById((prev) => ({ ...prev, [sc.id]: collected }));
       } catch {
         setSubclassFeaturesById((prev) => ({ ...prev, [sc.id]: [] }));

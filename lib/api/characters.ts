@@ -373,8 +373,7 @@ export async function getCharacters(): Promise<CharacterSummary[]> {
   }));
 }
 
-export async function getCharacter(id: string): Promise<CharacterResponse> {
-  const character = await apiFetch<CharacterResponse>(`/api/characters/${id}`);
+function normalizeCharacterResponse(character: CharacterResponse): CharacterResponse {
   return {
     ...character,
     archetype: character.archetype
@@ -410,6 +409,11 @@ export async function getCharacter(id: string): Promise<CharacterResponse> {
         }
       : character.background,
   };
+}
+
+export async function getCharacter(id: string): Promise<CharacterResponse> {
+  const character = await apiFetch<CharacterResponse>(`/api/characters/${id}`);
+  return normalizeCharacterResponse(character);
 }
 
 export async function getCharacterNotes(
@@ -574,10 +578,29 @@ export function useUpdateCharacter() {
   return useMutation({
     mutationFn: (variables: { id: string; payload: UpdateCharacterPayload }) =>
       updateCharacter(variables),
+    onMutate: async (variables) => {
+      await queryClient.cancelQueries({ queryKey: ['characters', variables.id] });
+      const previous = queryClient.getQueryData<CharacterResponse>(['characters', variables.id]);
+      if (previous) {
+        queryClient.setQueryData<CharacterResponse>(['characters', variables.id], {
+          ...previous,
+          ...variables.payload,
+        });
+      }
+      return { previous };
+    },
+    onError: (_err, variables, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(['characters', variables.id], context.previous);
+      }
+    },
     onSuccess: (updated) => {
       queryClient.invalidateQueries({ queryKey: ['characters'], exact: true });
       if (updated?.id) {
-        queryClient.setQueryData(['characters', updated.id], updated);
+        queryClient.setQueryData<CharacterResponse>(
+          ['characters', updated.id],
+          normalizeCharacterResponse(updated)
+        );
       }
     },
   });
@@ -958,8 +981,12 @@ export function useManageInventory(characterId: string) {
         apiFetch<any>(`/api/characters/${characterId}/items/${itemId}/use`, {
           method: 'POST',
         }),
-      onSuccess: () => {
-        queryClient.invalidateQueries({ queryKey: ['characters', characterId] });
+      onSuccess: (data) => {
+        if (data?.id && Array.isArray(data?.items)) {
+          queryClient.setQueryData(['characters', characterId], data);
+        } else {
+          queryClient.invalidateQueries({ queryKey: ['characters', characterId] });
+        }
       },
     }),
     updateCurrency: useMutation({

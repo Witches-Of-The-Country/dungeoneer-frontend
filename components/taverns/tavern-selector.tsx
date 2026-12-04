@@ -31,7 +31,7 @@ export function TavernSelector({
   const [open, setOpen] = useState(!compact);
 
   const { data: myTaverns = [] } = useMyTaverns(open || selectedTavernIds.length > 0);
-  const { data: publicTaverns = [] } = usePublicTaverns();
+  const { data: publicTaverns = [] } = usePublicTaverns(open || selectedTavernIds.length > 0);
 
   const availableTaverns = useMemo(() => {
     const map = new Map<string, TavernResponse>();

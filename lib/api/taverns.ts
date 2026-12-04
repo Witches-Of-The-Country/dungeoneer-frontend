@@ -13,6 +13,7 @@ export type TavernHomebrewCategory =
   | 'archetypes'
   | 'subclasses'
   | 'lineages'
+  | 'backgrounds'
   | 'status-effects';
 
 export interface TavernResponse {
@@ -56,6 +57,7 @@ export interface TavernPendingQueueResponse {
   archetypes: TavernHomebrewEntryResponse[];
   subclasses: TavernHomebrewEntryResponse[];
   lineages: TavernHomebrewEntryResponse[];
+  backgrounds: TavernHomebrewEntryResponse[];
   statusEffects: TavernHomebrewEntryResponse[];
 }
 
@@ -113,6 +115,13 @@ export function canDeleteTavern(role: TavernRole | null | undefined, status: Mem
   return status === 'APPROVED' && role === 'BARKEEPER';
 }
 
+export function canUpdateTavernVisibility(
+  role: TavernRole | null | undefined,
+  status: MembershipStatus | null | undefined
+): boolean {
+  return status === 'APPROVED' && role === 'BARKEEPER';
+}
+
 export function canSubmitHomebrew(status: MembershipStatus | null | undefined): boolean {
   return status === 'APPROVED';
 }
@@ -148,6 +157,19 @@ export async function updateTavern({ id, ...payload }: UpdateTavernPayload): Pro
   return apiFetch<TavernResponse>(`/api/taverns/${id}`, {
     method: 'PUT',
     body: JSON.stringify(payload),
+  });
+}
+
+export async function updateTavernVisibility({
+  id,
+  visibility,
+}: {
+  id: string;
+  visibility: TavernVisibility;
+}): Promise<TavernResponse> {
+  return apiFetch<TavernResponse>(`/api/taverns/${id}/visibility`, {
+    method: 'PATCH',
+    body: JSON.stringify({ visibility }),
   });
 }
 
@@ -298,10 +320,11 @@ export async function fetchTavernCatalog(
 
 // --- TanStack Query Hooks ---
 
-export function usePublicTaverns() {
+export function usePublicTaverns(enabled = true) {
   return useQuery({
     queryKey: ['taverns', 'public'],
     queryFn: fetchPublicTaverns,
+    enabled,
   });
 }
 
@@ -326,7 +349,8 @@ export function useCreateTavern() {
   return useMutation({
     mutationFn: createTavern,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['taverns'] });
+      queryClient.invalidateQueries({ queryKey: ['taverns', 'my'] });
+      queryClient.invalidateQueries({ queryKey: ['taverns', 'public'] });
     },
   });
 }
@@ -336,7 +360,20 @@ export function useUpdateTavern() {
   return useMutation({
     mutationFn: updateTavern,
     onSuccess: (updated) => {
-      queryClient.invalidateQueries({ queryKey: ['taverns'] });
+      queryClient.invalidateQueries({ queryKey: ['taverns', 'my'] });
+      queryClient.invalidateQueries({ queryKey: ['taverns', 'public'] });
+      queryClient.invalidateQueries({ queryKey: ['taverns', 'detail', updated.id] });
+    },
+  });
+}
+
+export function useUpdateTavernVisibility() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: updateTavernVisibility,
+    onSuccess: (updated) => {
+      queryClient.invalidateQueries({ queryKey: ['taverns', 'my'] });
+      queryClient.invalidateQueries({ queryKey: ['taverns', 'public'] });
       queryClient.invalidateQueries({ queryKey: ['taverns', 'detail', updated.id] });
     },
   });
@@ -347,7 +384,8 @@ export function useDeleteTavern() {
   return useMutation({
     mutationFn: deleteTavern,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['taverns'] });
+      queryClient.invalidateQueries({ queryKey: ['taverns', 'my'] });
+      queryClient.invalidateQueries({ queryKey: ['taverns', 'public'] });
     },
   });
 }
@@ -367,7 +405,8 @@ export function useJoinTavern() {
   return useMutation({
     mutationFn: joinTavern,
     onSuccess: (_member, vars) => {
-      queryClient.invalidateQueries({ queryKey: ['taverns'] });
+      queryClient.invalidateQueries({ queryKey: ['taverns', 'my'] });
+      queryClient.invalidateQueries({ queryKey: ['taverns', 'public'] });
       queryClient.invalidateQueries({ queryKey: ['taverns', 'detail', vars.tavernId] });
     },
   });
@@ -378,7 +417,8 @@ export function useJoinTavernByCode() {
   return useMutation({
     mutationFn: joinTavernByCode,
     onSuccess: (member) => {
-      queryClient.invalidateQueries({ queryKey: ['taverns'] });
+      queryClient.invalidateQueries({ queryKey: ['taverns', 'my'] });
+      queryClient.invalidateQueries({ queryKey: ['taverns', 'public'] });
       queryClient.invalidateQueries({ queryKey: ['taverns', 'detail', member.tavernId] });
     },
   });

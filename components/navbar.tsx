@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -25,16 +26,17 @@ import {
 } from "lucide-react";
 import { ModeToggle } from "@/components/mode-toggle";
 import { useAuth } from "@/lib/hooks/use-auth";
-import { navigateTo } from "@/lib/api/auth";
 
 export function Navbar() {
+  const router = useRouter();
   const { user, isAuthenticated, isLoading, isDM, logout, toggleDM } = useAuth();
   const [togglingDm, setTogglingDm] = useState(false);
   const logoHref = !isLoading && isAuthenticated ? "/characters" : "/";
 
   const handleLogout = async () => {
     await logout();
-    navigateTo("/login");
+    router.push("/login");
+    router.refresh();
   };
 
   const handleToggleDm = async (e: React.MouseEvent) => {

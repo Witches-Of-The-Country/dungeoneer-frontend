@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { useDebouncedValue } from '@/lib/hooks/use-debounced-value';
 import {
   Dialog,
   DialogContent,
@@ -115,13 +116,14 @@ export function LevelUpWizardModal({ isOpen, onClose, character }: LevelUpWizard
 
   const [selectedTavernIds, setSelectedTavernIds] = useState<string[]>([]);
   const [tavernModuleTag, setTavernModuleTag] = useState('');
+  const debouncedTavernModuleTag = useDebouncedValue(tavernModuleTag, 300);
 
   const { data: srdClasses = [] } = useReferenceClasses(character.ruleset, isOpen);
   const { data: tavernClassEntries = [] } = useTavernCatalog(
     {
       tavernIds: selectedTavernIds,
       category: 'archetypes',
-      moduleTag: tavernModuleTag.trim() || undefined,
+      moduleTag: debouncedTavernModuleTag.trim() || undefined,
       limit: 100,
     },
     isOpen && selectedTavernIds.length > 0
@@ -236,7 +238,7 @@ export function LevelUpWizardModal({ isOpen, onClose, character }: LevelUpWizard
         ? fetchTavernCatalog({
             tavernIds: selectedTavernIds,
             category: 'subclasses',
-            moduleTag: tavernModuleTag.trim() || undefined,
+            moduleTag: debouncedTavernModuleTag.trim() || undefined,
             limit: 100,
           }).catch(() => [])
         : Promise.resolve([]),
@@ -297,7 +299,7 @@ export function LevelUpWizardModal({ isOpen, onClose, character }: LevelUpWizard
         ? fetchTavernCatalog({
             tavernIds: selectedTavernIds,
             category: 'feats',
-            moduleTag: tavernModuleTag.trim() || undefined,
+            moduleTag: debouncedTavernModuleTag.trim() || undefined,
             limit: 100,
           }).catch(() => [])
         : Promise.resolve([]),

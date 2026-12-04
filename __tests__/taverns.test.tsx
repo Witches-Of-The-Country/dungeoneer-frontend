@@ -29,6 +29,7 @@ vi.mock('@/lib/hooks/use-auth', () => ({
 const mockJoinTavern = vi.fn();
 const mockJoinByCode = vi.fn();
 const mockApproveEntry = vi.fn();
+const mockUpdateVisibility = vi.fn();
 const mockUseTavern = vi.fn();
 const mockUseTavernHomebrew = vi.fn();
 const mockUseTavernMembers = vi.fn();
@@ -68,6 +69,7 @@ vi.mock('@/lib/api/taverns', async (importOriginal) => {
     useTavernPendingQueue: () => mockUseTavernPendingQueue(),
     useTavernMembers: () => mockUseTavernMembers(),
     useCreateTavern: () => ({ mutateAsync: vi.fn(), isPending: false }),
+    useUpdateTavernVisibility: () => ({ mutateAsync: mockUpdateVisibility, isPending: false }),
   };
 });
 
@@ -165,9 +167,9 @@ describe('Taverns & Encyclopedia Cleanup (taverns-03)', () => {
     expect(screen.getByRole('option', { name: 'SRD 2024 (5.2)' })).toBeInTheDocument();
   });
 
-  it('Middleware protects /taverns and /taverns/:path* when unauthenticated', () => {
+  it('Middleware protects /taverns and /taverns/:path* when unauthenticated', async () => {
     const req = new NextRequest('http://localhost:3000/taverns/abc');
-    const res = middleware(req);
+    const res = await middleware(req);
     expect(res.status).toBe(307);
     expect(res.headers.get('location')).toContain('/login?redirect=%2Ftaverns%2Fabc');
   });
@@ -518,5 +520,72 @@ describe('Taverns & Encyclopedia Cleanup (taverns-03)', () => {
 
     expect(screen.getByRole('button', { name: /Promover a Garçom/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Rebaixar a Bebum/i })).toBeInTheDocument();
+  });
+
+  it('Restricts Tavern visibility toggle button to BARKEEPER and calls updateVisibility on confirm', async () => {
+    mockUseAuth.mockReturnValue({ user: { id: 'user-1', roles: ['PLAYER'] }, isAuthenticated: true });
+    mockUseTavernHomebrew.mockReturnValue({ data: [], isLoading: false });
+    mockUpdateVisibility.mockResolvedValue({
+      id: 'tavern-1',
+      name: 'Caneca',
+      visibility: 'PRIVATE',
+    });
+
+    mockUseTavern.mockReturnValue({
+      isLoading: false,
+      isError: false,
+      data: {
+        id: 'tavern-1',
+        name: 'Caneca',
+        description: null,
+        ownerId: 'user-owner',
+        visibility: 'PUBLIC',
+        inviteCode: 'CODE123',
+        createdAt: '',
+        updatedAt: '',
+        myRole: 'WAITER',
+        myStatus: 'APPROVED',
+        collaboratorCount: 2,
+      },
+    });
+
+    const { rerender } = renderWithQuery(<TavernDetailPage />);
+    expect(screen.queryByTestId('toggle-visibility-button')).not.toBeInTheDocument();
+
+    mockUseTavern.mockReturnValue({
+      isLoading: false,
+      isError: false,
+      data: {
+        id: 'tavern-1',
+        name: 'Caneca',
+        description: null,
+        ownerId: 'user-1',
+        visibility: 'PUBLIC',
+        inviteCode: 'CODE123',
+        createdAt: '',
+        updatedAt: '',
+        myRole: 'BARKEEPER',
+        myStatus: 'APPROVED',
+        collaboratorCount: 2,
+      },
+    });
+
+    rerender(
+      <QueryClientProvider client={new QueryClient()}>
+        <TavernDetailPage />
+      </QueryClientProvider>
+    );
+
+    const toggleBtn = screen.getByTestId('toggle-visibility-button');
+    expect(toggleBtn).toHaveTextContent(/Tornar Privada/i);
+    fireEvent.click(toggleBtn);
+    fireEvent.click(screen.getByTestId('confirm-toggle-visibility-button'));
+
+    await waitFor(() => {
+      expect(mockUpdateVisibility).toHaveBeenCalledWith({
+        id: 'tavern-1',
+        visibility: 'PRIVATE',
+      });
+    });
   });
 });

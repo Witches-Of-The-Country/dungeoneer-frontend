@@ -555,9 +555,8 @@ export default function CharacterSheetPage() {
                   variant="outline"
                   aria-label="Reduzir PV"
                   disabled={
-                    updateMutation.isPending ||
-                    (character.hitPointsCurrent <= 0 &&
-                      (character.hitPointsTemp ?? 0) <= 0)
+                    character.hitPointsCurrent <= 0 &&
+                    (character.hitPointsTemp ?? 0) <= 0
                   }
                   onClick={() => handleAdjustHp(-1)}
                   className="flex-1 border-red-900/50 bg-slate-950 hover:bg-red-950/40 text-red-300"
@@ -571,7 +570,6 @@ export default function CharacterSheetPage() {
                   variant="outline"
                   aria-label="Aumentar PV"
                   disabled={
-                    updateMutation.isPending ||
                     character.hitPointsCurrent >= character.hitPointsMax
                   }
                   onClick={() => handleAdjustHp(1)}
@@ -592,9 +590,8 @@ export default function CharacterSheetPage() {
                     variant="outline"
                     aria-label="Aplicar Dano"
                     disabled={
-                      updateMutation.isPending ||
-                    (character.hitPointsCurrent <= 0 &&
-                      (character.hitPointsTemp ?? 0) <= 0)
+                      character.hitPointsCurrent <= 0 &&
+                      (character.hitPointsTemp ?? 0) <= 0
                     }
                     onClick={handleApplyDamage}
                     className="h-8 px-2.5 border-red-900/50 bg-slate-950 hover:bg-red-950/40 text-red-400"
@@ -1098,6 +1095,23 @@ export default function CharacterSheetPage() {
                   <CardDescription className="text-slate-300">
                     {character.background.originFeatDescription}
                   </CardDescription>
+                )}
+                {((character.background.toolProficiencies?.length ?? 0) > 0 ||
+                  (character.background.languages?.length ?? 0) > 0) && (
+                  <div className="pt-2 flex flex-wrap gap-3 text-xs text-slate-300">
+                    {(character.background.toolProficiencies?.length ?? 0) > 0 && (
+                      <span>
+                        <strong className="text-amber-300">Ferramentas:</strong>{" "}
+                        {character.background.toolProficiencies!.join(", ")}
+                      </span>
+                    )}
+                    {(character.background.languages?.length ?? 0) > 0 && (
+                      <span>
+                        <strong className="text-amber-300">Idiomas:</strong>{" "}
+                        {character.background.languages!.join(", ")}
+                      </span>
+                    )}
+                  </div>
                 )}
               </CardHeader>
             </Card>

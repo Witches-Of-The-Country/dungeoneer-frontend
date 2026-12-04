@@ -133,10 +133,7 @@ export function ItemCatalogModal({ character, open, onClose }: ItemCatalogModalP
       if (character.ruleset) paramsRuleset.ruleset = character.ruleset;
       if (trimmedSearch) paramsRuleset.q = trimmedSearch;
 
-      const paramsAll: Record<string, string | number> = { limit: 100 };
-      if (trimmedSearch) paramsAll.q = trimmedSearch;
-
-      const [rulesetPage, tavernEntries, allPage] = await Promise.all([
+      const [rulesetPage, tavernEntries] = await Promise.all([
         fetchItems(paramsRuleset).catch(() => ({ items: [] })),
         selectedTavernIds.length > 0
           ? fetchTavernCatalog({
@@ -147,7 +144,6 @@ export function ItemCatalogModal({ character, open, onClose }: ItemCatalogModalP
               limit: 100,
             }).catch(() => [])
           : Promise.resolve([]),
-        fetchItems(paramsAll).catch(() => ({ items: [] })),
       ]);
 
       const tavernItems: Item[] = tavernEntries.map((entry) => ({
@@ -160,7 +156,6 @@ export function ItemCatalogModal({ character, open, onClose }: ItemCatalogModalP
       return [
         ...tavernItems,
         ...(rulesetPage?.items || []),
-        ...(allPage?.items || []),
       ].filter((it) => {
         if (!it?.id || seen.has(it.id)) return false;
         seen.add(it.id);

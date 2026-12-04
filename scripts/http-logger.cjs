@@ -104,6 +104,9 @@ function installHttpLogger(httpModule = http, options = {}) {
         typeof options.logStaticAssets === 'boolean'
           ? options.logStaticAssets
           : process.env.LOG_STATIC_ASSETS === 'true';
+      if (!logStaticAssets && typeof req.url === 'string' && req.url.startsWith('/_next/static/')) {
+        return originalEmit.call(this, event, req, res, ...args);
+      }
       const pathname = sanitizePath(req.url);
 
       if (shouldLogPath(pathname, logStaticAssets)) {

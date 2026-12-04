@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { useDebouncedValue } from '@/lib/hooks/use-debounced-value';
 import {
   CharacterSpell,
   CharacterSpellSlot,
@@ -99,6 +100,7 @@ export function SpellsTab({
   const [newCastingMode, setNewCastingMode] = useState('PREPARED');
   const [selectedTavernIds, setSelectedTavernIds] = useState<string[]>([]);
   const [tavernModuleTag, setTavernModuleTag] = useState('');
+  const debouncedTavernModuleTag = useDebouncedValue(tavernModuleTag, 300);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedCatalogSearch(catalogSearch), 300);
@@ -116,7 +118,7 @@ export function SpellsTab({
     {
       tavernIds: selectedTavernIds,
       category: 'spells',
-      moduleTag: tavernModuleTag.trim() || undefined,
+      moduleTag: debouncedTavernModuleTag.trim() || undefined,
       q: debouncedCatalogSearch || undefined,
       limit: 100,
     },

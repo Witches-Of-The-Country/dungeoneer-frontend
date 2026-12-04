@@ -6,12 +6,14 @@ import * as useAuthModule from '../lib/hooks/use-auth';
 
 const mockPush = vi.fn();
 const mockReplace = vi.fn();
+const mockRefresh = vi.fn();
 let mockRedirectParam: string | null = null;
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({
     push: mockPush,
     replace: mockReplace,
+    refresh: mockRefresh,
   }),
   useSearchParams: () => ({
     get: (key: string) => (key === 'redirect' ? mockRedirectParam : null),
@@ -30,6 +32,7 @@ describe('LoginForm Component & Redirect Loop Prevention', () => {
     vi.restoreAllMocks();
     mockPush.mockReset();
     mockReplace.mockReset();
+    mockRefresh.mockReset();
     mockRedirectParam = null;
   });
 
@@ -126,7 +129,7 @@ describe('LoginForm Component & Redirect Loop Prevention', () => {
     rerender(<LoginForm />);
 
     await waitFor(() => {
-      expect(navigateSpy).toHaveBeenCalledWith('/characters/char-123');
+      expect(mockPush).toHaveBeenCalledWith('/characters/char-123');
     });
 
     // Verify logout was NOT called after successful authentication
@@ -165,7 +168,7 @@ describe('LoginForm Component & Redirect Loop Prevention', () => {
     fireEvent.click(screen.getByRole('button', { name: /desvendar os mistérios/i }));
 
     await waitFor(() => {
-      expect(navigateSpy).toHaveBeenCalledWith('/characters');
+      expect(mockPush).toHaveBeenCalledWith('/characters');
     });
   });
 });

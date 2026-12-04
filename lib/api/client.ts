@@ -1,11 +1,14 @@
 import { toast } from 'sonner';
 
 export const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL !== undefined
-    ? process.env.NEXT_PUBLIC_API_URL
-    : typeof window !== 'undefined'
-      ? ''
-      : (process.env.INTERNAL_API_URL || 'http://localhost:9090');
+  typeof window === 'undefined'
+    ? (process.env.INTERNAL_API_URL ||
+       process.env.API_GATEWAY_URL ||
+       process.env.NEXT_PUBLIC_API_URL ||
+       'http://localhost:9090')
+    : (process.env.NEXT_PUBLIC_API_URL ?? '');
+
+let isHandlingUnauthorized = false;
 
 export const AUTH_TOKEN_KEY = 'dungeoneer_auth_token';
 export const AUTH_USER_KEY = 'dungeoneer_auth_user';
@@ -177,9 +180,14 @@ export async function apiFetch<T = unknown>(
 
   let response: Response;
   try {
+    const defaultSignal =
+      typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+        ? AbortSignal.timeout(15000)
+        : undefined;
     response = await fetch(url, {
       credentials: 'include',
       ...rest,
+      signal: rest.signal ?? defaultSignal,
       headers: requestHeaders,
     });
   } catch {
@@ -228,7 +236,8 @@ export async function apiFetch<T = unknown>(
     const apiErr = new ApiError(problem);
 
     if (response.status === 401 && !skipAuth) {
-      if (typeof window !== 'undefined') {
+      if (typeof window !== 'undefined' && !isHandlingUnauthorized) {
+        isHandlingUnauthorized = true;
         try {
           window.localStorage.removeItem(AUTH_TOKEN_KEY);
           window.localStorage.removeItem('dungeoneer_token');
@@ -256,6 +265,10 @@ export async function apiFetch<T = unknown>(
           !window.location.pathname.startsWith('/register')
         ) {
           window.location.assign('/login');
+        } else {
+          setTimeout(() => {
+            isHandlingUnauthorized = false;
+          }, 1000);
         }
       }
     }
