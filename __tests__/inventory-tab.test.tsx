@@ -127,4 +127,33 @@ describe('InventoryTab grouping accordions', () => {
     fireEvent.click(screen.getByRole('button', { name: /Armas/i }));
     expect(screen.getByText(/1,5 kg • Isento/i)).toBeTruthy();
   });
+
+  it('groups MISC items under Diversos / Utilitários and hides Equip button', () => {
+    const miscCharacter = {
+      ...mockCharacter,
+      inventory: [
+        {
+          id: 'item-misc-1',
+          characterId: 'char-1',
+          itemId: 'ref-misc-1',
+          name: 'Foco Arcano (Cristal)',
+          itemCategory: 'MISC',
+          itemType: 'Foco de Conjuração',
+          rarity: 'COMMON',
+          attunement: false,
+          quantity: 1,
+          equipped: false,
+          attuned: false,
+        },
+      ],
+    } as unknown as CharacterResponse;
+
+    renderWithQuery(<InventoryTab character={miscCharacter} />);
+
+    const miscHeader = screen.getByRole('button', { name: /Diversos \/ Utilitários/i });
+    fireEvent.click(miscHeader);
+
+    expect(screen.getByText('Foco Arcano (Cristal)')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Equipar/i })).toBeNull();
+  });
 });

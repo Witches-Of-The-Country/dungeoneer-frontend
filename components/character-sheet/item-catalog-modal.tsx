@@ -47,6 +47,7 @@ const CATEGORIES = [
   { value: 'SCROLL', label: 'Pergaminhos', icon: Sparkles },
   { value: 'WAND', label: 'Varinhas / Bastões', icon: Sparkles },
   { value: 'ADVENTURING_GEAR', label: 'Equipamento', icon: ShoppingBag },
+  { value: 'MISC', label: 'Diversos', icon: ShoppingBag },
 ];
 
 function parseCostToCopper(item: Item): number {
@@ -177,7 +178,8 @@ export function ItemCatalogModal({ character, open, onClose }: ItemCatalogModalP
         item.itemCategory === selectedCategory ||
         (selectedCategory === 'ARMOR' && (item.itemCategory === 'ARMOR' || item.itemType?.toLowerCase().includes('armadura') || item.itemType?.toLowerCase().includes('escudo'))) ||
         (selectedCategory === 'WEAPON' && (item.itemCategory === 'WEAPON' || item.itemType?.toLowerCase().includes('arma'))) ||
-        (selectedCategory === 'ADVENTURING_GEAR' && (item.itemCategory === 'ADVENTURING_GEAR' || item.itemCategory === 'EQUIPMENT' || item.itemCategory === 'TOOL' || item.itemType?.toLowerCase().includes('equipamento') || item.itemType?.toLowerCase().includes('ferramenta'))) ||
+        (selectedCategory === 'ADVENTURING_GEAR' && item.itemCategory !== 'MISC' && (item.itemCategory === 'ADVENTURING_GEAR' || item.itemCategory === 'EQUIPMENT' || item.itemCategory === 'TOOL' || item.itemType?.toLowerCase().includes('equipamento') || item.itemType?.toLowerCase().includes('ferramenta'))) ||
+        (selectedCategory === 'MISC' && item.itemCategory === 'MISC') ||
         (selectedCategory === 'POTION' && (item.itemCategory === 'POTION' || item.itemCategory === 'CONSUMABLE' || item.itemType?.toLowerCase().includes('poção') || item.itemType?.toLowerCase().includes('potion'))) ||
         (selectedCategory === 'WONDROUS' && (item.itemCategory === 'WONDROUS' || item.itemType?.toLowerCase().includes('maravilhoso') || item.itemType?.toLowerCase().includes('wondrous'))) ||
         (selectedCategory === 'RING' && (item.itemCategory === 'RING' || item.itemType?.toLowerCase().includes('anel') || item.itemType?.toLowerCase().includes('ring'))) ||

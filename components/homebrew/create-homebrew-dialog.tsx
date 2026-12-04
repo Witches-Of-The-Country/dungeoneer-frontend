@@ -142,6 +142,7 @@ export function CreateHomebrewDialog({
       if (editEntity.category || editEntity.itemCategory) {
         setItemCategory(editEntity.category || editEntity.itemCategory);
       }
+      setItemDefaultSlot(editEntity.defaultSlot || '');
       if (editEntity.rarity) setRarity(editEntity.rarity);
       if (editEntity.attunement !== undefined) setAttunement(editEntity.attunement);
       if (editEntity.weight !== undefined) setWeight(String(editEntity.weight || ''));
@@ -423,6 +424,7 @@ export function CreateHomebrewDialog({
 
   // Items
   const [itemCategory, setItemCategory] = useState('WEAPON');
+  const [itemDefaultSlot, setItemDefaultSlot] = useState('');
   const [itemType, setItemType] = useState('Arma Simples');
   const [rarity, setRarity] = useState('COMMON');
   const [attunement, setAttunement] = useState(false);
@@ -1030,6 +1032,7 @@ export function CreateHomebrewDialog({
           weight: weight.trim() || undefined,
           description: description.trim(),
           mechanicalProperties,
+          defaultSlot: ['WEAPON', 'ARMOR', 'EQUIPMENT'].includes(itemCategory) && itemDefaultSlot ? itemDefaultSlot : null,
         };
 
         if (editEntity?.id) {
@@ -2485,13 +2488,20 @@ export function CreateHomebrewDialog({
                     <select
                       data-testid="homebrew-item-category-select"
                       value={itemCategory}
-                      onChange={(e) => setItemCategory(e.target.value)}
+                      onChange={(e) => {
+                        const nextCategory = e.target.value;
+                        setItemCategory(nextCategory);
+                        if (!['WEAPON', 'ARMOR', 'EQUIPMENT'].includes(nextCategory)) {
+                          setItemDefaultSlot('');
+                        }
+                      }}
                       className="w-full bg-slate-900 border border-slate-700 rounded px-3 py-2 text-sm text-amber-50"
                     >
                       <option value="WEAPON">Arma</option>
                       <option value="ARMOR">Armadura / Escudo / Veste</option>
                       <option value="CONSUMABLE">Consumível (Poção / Pergaminho)</option>
                       <option value="EQUIPMENT">Equipamento / Utilitário</option>
+                      <option value="MISC">Item Diverso / Não Equipável (MISC)</option>
                       <option value="MAGIC">Item Mágico Geral</option>
                     </select>
                   </div>
@@ -2508,6 +2518,34 @@ export function CreateHomebrewDialog({
                     />
                   </div>
                 </div>
+
+                {['WEAPON', 'ARMOR', 'EQUIPMENT'].includes(itemCategory) && (
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">
+                      Slot ao Equipar (Opcional)
+                    </label>
+                    <select
+                      data-testid="homebrew-item-slot-select"
+                      value={itemDefaultSlot}
+                      onChange={(e) => setItemDefaultSlot(e.target.value)}
+                      className="w-full bg-slate-900 border border-slate-700 rounded px-3 py-2 text-sm text-amber-50"
+                    >
+                      <option value="">Padrão automático da categoria</option>
+                      <option value="RIGHT_HAND">Mão Principal</option>
+                      <option value="LEFT_HAND">Mão Secundária</option>
+                      <option value="CHEST">Peito</option>
+                      <option value="HELMET">Capacete</option>
+                      <option value="CLOAK">Capa</option>
+                      <option value="NECKLACE">Colar</option>
+                      <option value="GLOVES">Luvas</option>
+                      <option value="PANTS">Calças</option>
+                      <option value="BOOTS">Botas</option>
+                      <option value="RING_1">Anel 1</option>
+                      <option value="RING_2">Anel 2</option>
+                      <option value="TRINKET">Acessório / Cinto</option>
+                    </select>
+                  </div>
+                )}
 
                 {/* Dynamic Weapon Mechanics com Suporte a Múltiplos Dados e Condicional */}
                 {itemCategory === 'WEAPON' && (

@@ -152,6 +152,7 @@ export interface CharacterItem {
   quantity: number;
   equipped: boolean;
   equippedSlot?: EquipmentSlot | string | null;
+  defaultSlot?: EquipmentSlot | string | null;
   attuned: boolean;
   mechanicalProperties?: any;
 }

@@ -109,6 +109,7 @@ export interface CreateHomebrewItemPayload {
   weight?: string;
   description: string;
   mechanicalProperties?: ItemMechanicalPropertiesPayload;
+  defaultSlot?: string | null;
 }
 
 export interface HomebrewProgressionFeatPayload {

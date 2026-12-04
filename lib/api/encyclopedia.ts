@@ -208,6 +208,7 @@ export interface Item {
   weight: string;
   description: string;
   mechanicalProperties?: any;
+  defaultSlot?: string | null;
   source: string;
 }
 

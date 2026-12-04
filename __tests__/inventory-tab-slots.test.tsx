@@ -129,7 +129,7 @@ describe('InventoryTab — Equipment Slots Grid', () => {
 
     // Check LEFT_HAND occupied with Escudo
     const leftHandSlot = screen.getByTestId('equipment-slot-left_hand');
-    expect(leftHandSlot).toHaveTextContent('Mão Esquerda');
+    expect(leftHandSlot).toHaveTextContent('Mão Secundária');
     expect(leftHandSlot).toHaveTextContent('Escudo');
 
     // Check HELMET is empty
@@ -169,7 +169,7 @@ describe('InventoryTab — Equipment Slots Grid', () => {
     const equipBtn = screen.getByRole('button', { name: /^Equipar$/i });
     fireEvent.click(equipBtn);
 
-    // Hand-slot decision modal opens with Mão Direita & Mão Esquerda
+    // Hand-slot decision modal opens with Mão Principal & Mão Secundária
     const rightHandBtn = await screen.findByTestId('btn-equip-right-hand');
     expect(screen.getByTestId('btn-equip-left-hand')).toBeTruthy();
     fireEvent.click(rightHandBtn);

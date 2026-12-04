@@ -41,6 +41,7 @@ const ITEM_CATEGORY_LABELS: Record<string, string> = {
   ADVENTURING_GEAR: 'Equipamento de Aventura',
   TOOL: 'Ferramentas',
   EQUIPMENT: 'Equipamentos',
+  MISC: 'Diversos / Utilitários',
 };
 
 const ITEM_CATEGORY_ORDER = [
@@ -57,6 +58,7 @@ const ITEM_CATEGORY_ORDER = [
   'ADVENTURING_GEAR',
   'TOOL',
   'EQUIPMENT',
+  'MISC',
   'OTHER',
 ];
 
@@ -69,8 +71,8 @@ export const EQUIPMENT_SLOTS: { slot: EquipmentSlot; label: string }[] = [
   { slot: 'PANTS', label: 'Calças' },
   { slot: 'BOOTS', label: 'Botas' },
   { slot: 'TRINKET', label: 'Acessório / Cinto' },
-  { slot: 'RIGHT_HAND', label: 'Mão Direita' },
-  { slot: 'LEFT_HAND', label: 'Mão Esquerda' },
+  { slot: 'RIGHT_HAND', label: 'Mão Principal' },
+  { slot: 'LEFT_HAND', label: 'Mão Secundária' },
   { slot: 'RING_1', label: 'Anel 1' },
   { slot: 'RING_2', label: 'Anel 2' },
 ];
@@ -82,8 +84,8 @@ export function getSlotLabel(slot?: string | null): string {
     case 'BOOTS': return 'Botas';
     case 'HELMET': return 'Capacete';
     case 'PANTS': return 'Calças';
-    case 'LEFT_HAND': return 'Mão Esquerda';
-    case 'RIGHT_HAND': return 'Mão Direita';
+    case 'LEFT_HAND': return 'Mão Secundária';
+    case 'RIGHT_HAND': return 'Mão Principal';
     case 'CLOAK': return 'Capa';
     case 'RING_1': return 'Anel 1';
     case 'RING_2': return 'Anel 2';
@@ -106,6 +108,7 @@ export function isOffHandEligibleWeapon(item: CharacterItem): boolean {
 
 export function inferDefaultSlot(item: CharacterItem, inventory: CharacterItem[]): EquipmentSlot {
   if (item.equippedSlot) return item.equippedSlot as EquipmentSlot;
+  if (item.defaultSlot) return item.defaultSlot as EquipmentSlot;
 
   const name = (item.name || item.itemName || '').toLowerCase();
   const cat = (item.itemCategory || '').toUpperCase();
@@ -527,6 +530,7 @@ export function InventoryTab({ character }: InventoryTabProps) {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   {group.items.map((item) => {
             const isConsumable = item.itemCategory?.toUpperCase() === 'CONSUMABLE';
+            const isMisc = item.itemCategory?.toUpperCase() === 'MISC';
             const displayName = item.name || item.itemName || 'Item';
             const reqAttune = item.requiresAttunement ?? item.attunement;
             const slot = item.equippedSlot || (item.equipped ? inferDefaultSlot(item, inventory) : null);
@@ -614,7 +618,7 @@ export function InventoryTab({ character }: InventoryTabProps) {
                   )}
 
                   <div className="flex gap-2 pt-1">
-                    {!isConsumable && (
+                    {!isConsumable && !isMisc && (
                       <Button
                         size="sm"
                         variant={item.equipped ? 'default' : 'outline'}
@@ -689,7 +693,7 @@ export function InventoryTab({ character }: InventoryTabProps) {
                   onClick={() => handleToggleEquip(handPickerItem, 'RIGHT_HAND')}
                   className="h-auto py-3 flex flex-col items-center gap-1 border-amber-700/40 hover:border-amber-500 hover:bg-amber-950/40"
                 >
-                  <span className="font-bold text-amber-200 text-xs">Mão Direita</span>
+                  <span className="font-bold text-amber-200 text-xs">Mão Principal</span>
                   <span className="text-[10px] text-slate-400 truncate max-w-full">
                     {rightOccupant ? `Trocar: ${rightOccupant.name || rightOccupant.itemName}` : 'Vazio'}
                   </span>
@@ -701,7 +705,7 @@ export function InventoryTab({ character }: InventoryTabProps) {
                   onClick={() => handleToggleEquip(handPickerItem, 'LEFT_HAND')}
                   className="h-auto py-3 flex flex-col items-center gap-1 border-amber-700/40 hover:border-amber-500 hover:bg-amber-950/40"
                 >
-                  <span className="font-bold text-amber-200 text-xs">Mão Esquerda</span>
+                  <span className="font-bold text-amber-200 text-xs">Mão Secundária</span>
                   <span className="text-[10px] text-slate-400 truncate max-w-full">
                     {leftOccupant ? `Trocar: ${leftOccupant.name || leftOccupant.itemName}` : 'Vazio'}
                   </span>

@@ -23,6 +23,7 @@ const ITEM_CATEGORY_OPTIONS = [
   { value: 'WAND', label: 'Varinhas' },
   { value: 'WONDROUS', label: 'Itens Maravilhosos' },
   { value: 'ADVENTURING_GEAR', label: 'Equipamento de Aventura' },
+  { value: 'MISC', label: 'Diversos / Utilitários' },
 ];
 
 const ITEM_RARITY_OPTIONS = [
