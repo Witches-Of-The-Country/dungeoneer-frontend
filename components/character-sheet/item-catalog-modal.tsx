@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
   Dialog,
   DialogContent,
@@ -105,8 +106,6 @@ function normalizeText(text: string | null | undefined): string {
 
 export function ItemCatalogModal({ character, open, onClose }: ItemCatalogModalProps) {
   const { addItem } = useManageInventory(character.id);
-  const [items, setItems] = useState<Item[]>([]);
-  const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('ALL');
@@ -121,47 +120,46 @@ export function ItemCatalogModal({ character, open, onClose }: ItemCatalogModalP
     return () => clearTimeout(timer);
   }, [search]);
 
+  const trimmedSearch = debouncedSearch.trim();
+  const { data: items = [], isLoading: loading, isError: catalogError } = useQuery<Item[]>({
+    queryKey: ['item-catalog', character.ruleset ?? 'ALL', trimmedSearch],
+    queryFn: async () => {
+      const paramsRuleset: Record<string, string | number> = { limit: 100 };
+      if (character.ruleset) paramsRuleset.ruleset = character.ruleset;
+      if (trimmedSearch) paramsRuleset.q = trimmedSearch;
+
+      const paramsHomebrew: Record<string, string | number> = { ruleset: 'HOMEBREW', limit: 100 };
+      if (trimmedSearch) paramsHomebrew.q = trimmedSearch;
+
+      const paramsAll: Record<string, string | number> = { limit: 100 };
+      if (trimmedSearch) paramsAll.q = trimmedSearch;
+
+      const [rulesetPage, hbPage, allPage] = await Promise.all([
+        fetchItems(paramsRuleset).catch(() => ({ items: [] })),
+        fetchItems(paramsHomebrew).catch(() => ({ items: [] })),
+        fetchItems(paramsAll).catch(() => ({ items: [] })),
+      ]);
+
+      const seen = new Set<string>();
+      return [
+        ...(hbPage?.items || []),
+        ...(rulesetPage?.items || []),
+        ...(allPage?.items || []),
+      ].filter((it) => {
+        if (!it?.id || seen.has(it.id)) return false;
+        seen.add(it.id);
+        return true;
+      });
+    },
+    enabled: open,
+    staleTime: 1000 * 60 * 5,
+  });
+
   useEffect(() => {
-    if (!open) return;
-    setLoading(true);
-
-    const trimmed = debouncedSearch.trim();
-    const paramsRuleset: any = { limit: 100 };
-    if (character.ruleset) paramsRuleset.ruleset = character.ruleset;
-    if (trimmed) paramsRuleset.q = trimmed;
-
-    const paramsHomebrew: any = { ruleset: 'HOMEBREW', limit: 100 };
-    if (trimmed) paramsHomebrew.q = trimmed;
-
-    const paramsAll: any = { limit: 100 };
-    if (trimmed) paramsAll.q = trimmed;
-
-    Promise.all([
-      fetchItems(paramsRuleset).catch(() => ({ items: [] })),
-      fetchItems(paramsHomebrew).catch(() => ({ items: [] })),
-      fetchItems(paramsAll).catch(() => ({ items: [] })),
-    ])
-      .then(([rulesetPage, hbPage, allPage]) => {
-        const seen = new Set<string>();
-        const combined = [
-          ...(hbPage?.items || []),
-          ...(rulesetPage?.items || []),
-          ...(allPage?.items || []),
-        ].filter((it) => {
-          if (!it?.id || seen.has(it.id)) return false;
-          seen.add(it.id);
-          return true;
-        });
-        setItems(combined);
-        if (combined.length > 0 && (!selectedItem || !seen.has(selectedItem.id))) {
-          setSelectedItem(combined[0]);
-        }
-      })
-      .catch(() => {
-        toast.error('Erro ao carregar o catálogo de itens.');
-      })
-      .finally(() => setLoading(false));
-  }, [open, character.ruleset, debouncedSearch]);
+    if (catalogError) {
+      toast.error('Erro ao carregar o catálogo de itens.');
+    }
+  }, [catalogError]);
 
   const filteredItems = useMemo(() => {
     const normSearch = normalizeText(search.trim());

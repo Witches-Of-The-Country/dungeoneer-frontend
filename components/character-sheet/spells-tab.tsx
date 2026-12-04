@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CharacterSpell,
   CharacterSpellSlot,
@@ -92,13 +92,22 @@ export function SpellsTab({
   const [configSlotsMax, setConfigSlotsMax] = useState<number>(2);
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [catalogSearch, setCatalogSearch] = useState('');
+  const [debouncedCatalogSearch, setDebouncedCatalogSearch] = useState('');
   const [newSourceType, setNewSourceType] = useState('CLASS');
   const [newCastingMode, setNewCastingMode] = useState('PREPARED');
 
-  const { data: catalogPages } = useInfiniteSpells({
-    ruleset,
-    q: catalogSearch,
-  });
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedCatalogSearch(catalogSearch), 300);
+    return () => clearTimeout(timer);
+  }, [catalogSearch]);
+
+  const { data: catalogPages } = useInfiniteSpells(
+    {
+      ruleset,
+      q: debouncedCatalogSearch,
+    },
+    { enabled: addModalOpen }
+  );
   const catalogSpells = useMemo(
     () => catalogPages?.pages.flatMap((p) => p.items ?? []) ?? [],
     [catalogPages]

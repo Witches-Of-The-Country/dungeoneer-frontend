@@ -302,12 +302,16 @@ export async function fetchLineagesPaginated(filters: CommonFilters = {}): Promi
   return apiFetch<CursorPageResponse<LineageSummary>>(`/api/reference/lineages/paginated${buildQuery(filters)}`);
 }
 
-export function useInfiniteSpells(filters: Omit<SpellFilters, 'cursor'>) {
+export function useInfiniteSpells(
+  filters: Omit<SpellFilters, 'cursor'>,
+  options?: { enabled?: boolean }
+) {
   return useInfiniteQuery<CursorPageResponse<Spell>, Error, InfiniteData<CursorPageResponse<Spell>>, [string, string, typeof filters], string | null>({
     queryKey: ['encyclopedia', 'spells', filters],
     queryFn: ({ pageParam }) => fetchSpells({ ...filters, cursor: pageParam }),
     initialPageParam: null,
     getNextPageParam: (lastPage) => (lastPage.hasNext ? lastPage.nextCursor : undefined),
+    enabled: options?.enabled ?? true,
   });
 }
 

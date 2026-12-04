@@ -111,8 +111,8 @@ export function LevelUpWizardModal({ isOpen, onClose, character }: LevelUpWizard
   const levelUpMutation = useLevelUp(character.id);
   const rollHpMutation = useRollHitPoints();
 
-  const { data: srdClasses = [] } = useReferenceClasses(character.ruleset);
-  const { data: homebrewClasses = [] } = useReferenceClasses('HOMEBREW');
+  const { data: srdClasses = [] } = useReferenceClasses(character.ruleset, isOpen);
+  const { data: homebrewClasses = [] } = useReferenceClasses('HOMEBREW', isOpen);
 
   const allClasses = useMemo(() => {
     const seen = new Set<string>();

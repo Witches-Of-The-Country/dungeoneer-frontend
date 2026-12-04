@@ -142,7 +142,7 @@ export default function CharacterSheetPage() {
   };
 
   const { data: notes = [], isLoading: loadingNotes } =
-    useCharacterNotes(characterId);
+    useCharacterNotes(characterId, activeTab === "Notas");
 
   useEffect(() => {
     if (!character) return;

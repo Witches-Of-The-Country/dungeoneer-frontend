@@ -28,7 +28,7 @@ export function StatusEffectsBar({
 }: StatusEffectsBarProps) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [rounds, setRounds] = useState<string>('10');
-  const { data: catalog = [] } = useStatusEffects(ruleset);
+  const { data: catalog = [] } = useStatusEffects(ruleset, '', false, pickerOpen);
   const applyMutation = useApplyStatusEffect(characterId);
   const removeMutation = useRemoveStatusEffect(characterId);
   const tickMutation = useTickStatusEffects(characterId);

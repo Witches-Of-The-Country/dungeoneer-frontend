@@ -559,9 +559,8 @@ export function useUpdateCharacter() {
   return useMutation({
     mutationFn: (variables: { id: string; payload: UpdateCharacterPayload }) =>
       updateCharacter(variables),
-    onSuccess: (updated, variables) => {
-      queryClient.invalidateQueries({ queryKey: ['characters'] });
-      queryClient.invalidateQueries({ queryKey: ['characters', variables.id] });
+    onSuccess: (updated) => {
+      queryClient.invalidateQueries({ queryKey: ['characters'], exact: true });
       if (updated?.id) {
         queryClient.setQueryData(['characters', updated.id], updated);
       }
@@ -580,11 +579,11 @@ export function useDeleteCharacter() {
   });
 }
 
-export function useCharacterNotes(characterId: string) {
+export function useCharacterNotes(characterId: string, enabled = true) {
   return useQuery({
     queryKey: ['characters', characterId, 'notes'],
     queryFn: () => getCharacterNotes(characterId),
-    enabled: Boolean(characterId),
+    enabled: Boolean(characterId) && enabled,
     staleTime: 1000 * 30,
   });
 }
@@ -648,16 +647,16 @@ export function useTakeRest(characterId: string) {
     mutationFn: (payload: RestPayload) => takeRest(characterId, payload),
     onSuccess: (data) => {
       queryClient.setQueryData(['characters', characterId], data);
-      queryClient.invalidateQueries({ queryKey: ['characters', characterId] });
-      queryClient.invalidateQueries({ queryKey: ['characters'] });
+      queryClient.invalidateQueries({ queryKey: ['characters'], exact: true });
     },
   });
 }
 
-export function useReferenceClasses(ruleset: Ruleset) {
+export function useReferenceClasses(ruleset: Ruleset, enabled = true) {
   return useQuery({
     queryKey: ['reference', 'classes', ruleset],
     queryFn: () => getReferenceClasses(ruleset),
+    enabled,
     staleTime: 1000 * 60 * 5,
   });
 }
@@ -842,10 +841,8 @@ export function useAddExperience(characterId: string) {
         body: JSON.stringify(payload),
       }),
     onSuccess: (data) => {
-      queryClient.setQueryData(['character', characterId], data);
       queryClient.setQueryData(['characters', characterId], data);
-      queryClient.invalidateQueries({ queryKey: ['characters'] });
-      queryClient.invalidateQueries({ queryKey: ['characters', characterId] });
+      queryClient.invalidateQueries({ queryKey: ['characters'], exact: true });
     },
   });
 }
@@ -859,10 +856,8 @@ export function useLevelUp(characterId: string) {
         body: JSON.stringify(payload),
       }),
     onSuccess: (data) => {
-      queryClient.setQueryData(['character', characterId], data);
       queryClient.setQueryData(['characters', characterId], data);
-      queryClient.invalidateQueries({ queryKey: ['characters'] });
-      queryClient.invalidateQueries({ queryKey: ['characters', characterId] });
+      queryClient.invalidateQueries({ queryKey: ['characters'], exact: true });
     },
   });
 }
@@ -876,10 +871,8 @@ export function useRest(characterId: string) {
         body: JSON.stringify(payload),
       }),
     onSuccess: (data) => {
-      queryClient.setQueryData(['character', characterId], data);
       queryClient.setQueryData(['characters', characterId], data);
-      queryClient.invalidateQueries({ queryKey: ['characters'] });
-      queryClient.invalidateQueries({ queryKey: ['characters', characterId] });
+      queryClient.invalidateQueries({ queryKey: ['characters'], exact: true });
     },
   });
 }
@@ -892,10 +885,8 @@ export function useUseFeat(characterId: string) {
         method: 'POST',
       }),
     onSuccess: (data) => {
-      queryClient.setQueryData(['character', characterId], data);
       queryClient.setQueryData(['characters', characterId], data);
-      queryClient.invalidateQueries({ queryKey: ['characters'] });
-      queryClient.invalidateQueries({ queryKey: ['characters', characterId] });
+      queryClient.invalidateQueries({ queryKey: ['characters'], exact: true });
     },
   });
 }
@@ -910,9 +901,7 @@ export function useManageInventory(characterId: string) {
           body: JSON.stringify(payload),
         }),
       onSuccess: (data) => {
-        queryClient.setQueryData(['character', characterId], data);
         queryClient.setQueryData(['characters', characterId], data);
-        queryClient.invalidateQueries({ queryKey: ['characters', characterId] });
       },
     }),
     updateItem: useMutation({
@@ -922,9 +911,7 @@ export function useManageInventory(characterId: string) {
           body: JSON.stringify(payload),
         }),
       onSuccess: (data) => {
-        queryClient.setQueryData(['character', characterId], data);
         queryClient.setQueryData(['characters', characterId], data);
-        queryClient.invalidateQueries({ queryKey: ['characters', characterId] });
       },
     }),
     removeItem: useMutation({
@@ -933,9 +920,7 @@ export function useManageInventory(characterId: string) {
           method: 'DELETE',
         }),
       onSuccess: (data) => {
-        queryClient.setQueryData(['character', characterId], data);
         queryClient.setQueryData(['characters', characterId], data);
-        queryClient.invalidateQueries({ queryKey: ['characters', characterId] });
       },
     }),
     useConsumable: useMutation({
@@ -944,7 +929,6 @@ export function useManageInventory(characterId: string) {
           method: 'POST',
         }),
       onSuccess: () => {
-        queryClient.invalidateQueries({ queryKey: ['character', characterId] });
         queryClient.invalidateQueries({ queryKey: ['characters', characterId] });
       },
     }),
@@ -955,9 +939,7 @@ export function useManageInventory(characterId: string) {
           body: JSON.stringify(payload),
         }),
       onSuccess: (data) => {
-        queryClient.setQueryData(['character', characterId], data);
         queryClient.setQueryData(['characters', characterId], data);
-        queryClient.invalidateQueries({ queryKey: ['characters', characterId] });
       },
     }),
     useFeat: useMutation({
@@ -966,9 +948,7 @@ export function useManageInventory(characterId: string) {
           method: 'POST',
         }),
       onSuccess: (data) => {
-        queryClient.setQueryData(['character', characterId], data);
         queryClient.setQueryData(['characters', characterId], data);
-        queryClient.invalidateQueries({ queryKey: ['characters', characterId] });
       },
     }),
   };
@@ -1032,9 +1012,8 @@ export function useRerollAbilityScores() {
       id: string;
       abilityScores?: Partial<CharacterAbilityScores>;
     }) => rerollAbilityScores(id, abilityScores),
-    onSuccess: (updated, variables) => {
-      queryClient.invalidateQueries({ queryKey: ['characters'] });
-      queryClient.invalidateQueries({ queryKey: ['characters', variables.id] });
+    onSuccess: (updated) => {
+      queryClient.invalidateQueries({ queryKey: ['characters'], exact: true });
       if (updated?.id) {
         queryClient.setQueryData(['characters', updated.id], updated);
       }
@@ -1052,9 +1031,8 @@ export function useUpdateRerollPermission() {
       id: string;
       allowAbilityReroll: boolean;
     }) => updateRerollPermission(id, allowAbilityReroll),
-    onSuccess: (updated, variables) => {
-      queryClient.invalidateQueries({ queryKey: ['characters'] });
-      queryClient.invalidateQueries({ queryKey: ['characters', variables.id] });
+    onSuccess: (updated) => {
+      queryClient.invalidateQueries({ queryKey: ['characters'], exact: true });
       if (updated?.id) {
         queryClient.setQueryData(['characters', updated.id], updated);
       }

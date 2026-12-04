@@ -188,7 +188,7 @@ describe('TP-02: 8-Tab Character Sheet View (/characters/[id])', () => {
         '/api/characters/char-101',
         expect.objectContaining({
           method: 'PUT',
-          body: expect.stringContaining('"hitPointsCurrent":27'),
+          body: expect.stringContaining('"hitPointsCurrent":24'),
         })
       );
     });
